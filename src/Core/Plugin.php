@@ -73,11 +73,11 @@ class Plugin {
 	/**
 	 * Remove trashed or deleted WordPress posts from inventory.
 	 *
-	 * @param int $post_id WordPress post ID.
+	 * @param int|string $post_id WordPress post ID.
 	 * @return void
 	 */
-	public function handle_post_removed( int $post_id ): void {
-		$this->container->get( ContentScanner::class )->remove_post( $post_id );
+	public function handle_post_removed( $post_id ): void {
+		$this->container->get( ContentScanner::class )->remove_post( (int) $post_id );
 	}
 
 	/**

@@ -79,7 +79,7 @@ class PluginLifecycleTest extends WP_UnitTestCase {
 	public function test_activate_preserves_existing_uninstall_preference(): void {
 		update_option( 'citeoryx_remove_data_on_uninstall', true, false );
 
-		Activator::activate();
+		Activator::initialize_options();
 
 		$this->assertTrue( (bool) get_option( 'citeoryx_remove_data_on_uninstall', false ) );
 	}

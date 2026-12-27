@@ -26,11 +26,7 @@ class Activator {
 		$schema_manager->install();
 
 		Capabilities::assign();
-
-		update_option( 'citeoryx_version', CITEORYX_VERSION, false );
-		update_option( 'citeoryx_db_version', CITEORYX_DB_VERSION, false );
-		add_option( 'citeoryx_activated_at', current_time( 'mysql' ), '', false );
-		add_option( 'citeoryx_remove_data_on_uninstall', false, '', false );
+		self::initialize_options();
 
 		set_transient( 'citeoryx_activation_redirect', true, 30 );
 
@@ -49,6 +45,18 @@ class Activator {
 		if ( ! wp_next_scheduled( 'citeoryx_daily_search_performance_import' ) ) {
 			wp_schedule_event( time(), 'daily', 'citeoryx_daily_search_performance_import' );
 		}
+	}
+
+	/**
+	 * Initialize plugin version and default options without overwriting user preferences.
+	 *
+	 * @return void
+	 */
+	public static function initialize_options(): void {
+		update_option( 'citeoryx_version', CITEORYX_VERSION, false );
+		update_option( 'citeoryx_db_version', CITEORYX_DB_VERSION, false );
+		add_option( 'citeoryx_activated_at', current_time( 'mysql' ), '', false );
+		add_option( 'citeoryx_remove_data_on_uninstall', false, '', false );
 	}
 
 	/**
