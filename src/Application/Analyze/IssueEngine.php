@@ -157,14 +157,24 @@ class IssueEngine {
 		}
 
 		$headings = $meta['headings'] ?? array();
-		if ( ( $headings[1] ?? 0 ) === 0 && $word_count > 300 ) {
+		if ( ( $headings[1] ?? 0 ) > 0 ) {
+			$issues[] = $this->issue(
+				'CX_CONTENT_TITLE_STRUCTURE',
+				'content',
+				'low',
+				'high',
+				__( 'Post body contains an H1 heading.', 'citeoryx' ),
+				__( 'WordPress themes usually render the post title as H1. Use H2 and H3 headings in the body instead to avoid duplicate H1 tags.', 'citeoryx' ),
+				array( 'headings' => $headings )
+			);
+		} elseif ( ( $headings[2] ?? 0 ) === 0 && $word_count > 300 ) {
 			$issues[] = $this->issue(
 				'CX_CONTENT_TITLE_STRUCTURE',
 				'content',
 				'low',
 				'medium',
-				__( 'Missing H1 heading.', 'citeoryx' ),
-				__( 'Add a clear H1 heading that describes the page topic.', 'citeoryx' ),
+				__( 'Long content is missing H2 section headings.', 'citeoryx' ),
+				__( 'Add clear H2 and H3 headings to organize sections for readers and AI crawlers.', 'citeoryx' ),
 				array( 'headings' => $headings )
 			);
 		}
@@ -320,7 +330,7 @@ class IssueEngine {
 	/**
 	 * Resolve issues no longer present.
 	 *
-	 * @param ContentItem $item Content item.
+	 * @param ContentItem  $item           Content item.
 	 * @param array<Issue> $current_issues Current issues.
 	 * @return void
 	 */
@@ -330,30 +340,6 @@ class IssueEngine {
 			$codes[] = $issue->issue_code;
 		}
 
-		global $wpdb;
-		$table = $wpdb->prefix . CITEORYX_TABLE_ISSUES;
-
-		if ( empty( $codes ) ) {
-			$wpdb->query( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
-				$wpdb->prepare(
-					"UPDATE %i SET status = 'resolved', resolved_at = %s WHERE content_id = %d AND status IN ('open', 'in_progress')",
-					$table,
-					current_time( 'mysql' ),
-					$item->id
-				)
-			);
-			return;
-		}
-
-		$placeholders = implode( ',', array_fill( 0, count( $codes ), '%s' ) );
-		$query_args   = array_merge( array( $table, current_time( 'mysql' ), $item->id ), $codes );
-		$wpdb->query( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
-			// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Dynamic placeholders match the issue-code array.
-			$wpdb->prepare(
-				// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Placeholder list is generated from a fixed %s token.
-				"UPDATE %i SET status = 'resolved', resolved_at = %s WHERE content_id = %d AND status IN ('open', 'in_progress') AND issue_code NOT IN ({$placeholders})",
-				$query_args
-			)
-		);
+		$this->issue_repo->resolve_missing( (int) $item->id, $codes );
 	}
 }

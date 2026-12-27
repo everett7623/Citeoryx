@@ -13,12 +13,45 @@ require_once plugin_dir_path( __FILE__ ) . 'src/Core/constants.php';
 
 $remove_data = get_option( 'citeoryx_remove_data_on_uninstall', false );
 
+citeoryx_clear_scheduled_hooks();
+
 if ( $remove_data ) {
 	citeoryx_drop_tables();
 	citeoryx_delete_options();
+	citeoryx_delete_post_meta();
 }
 
 citeoryx_remove_capabilities();
+
+/**
+ * Clear all plugin scheduled events in case uninstall runs without deactivation.
+ *
+ * @return void
+ */
+function citeoryx_clear_scheduled_hooks(): void {
+	$hooks = array(
+		'citeoryx_hourly_change_detection',
+		'citeoryx_change_detection_batch',
+		'citeoryx_daily_incremental_scan',
+		'citeoryx_weekly_health_recalc',
+		'citeoryx_weekly_link_check',
+		'citeoryx_daily_search_performance_import',
+		'citeoryx_scan_single_post',
+		'citeoryx_run_scan',
+		'citeoryx_recalc_health_batch',
+		'citeoryx_check_links_batch',
+		'citeoryx_import_search_performance_batch',
+		'citeoryx_run_ai_analysis',
+		'citeoryx_send_weekly_digest',
+	);
+
+	foreach ( $hooks as $hook ) {
+		wp_unschedule_hook( $hook );
+		if ( function_exists( 'as_unschedule_all_actions' ) ) {
+			as_unschedule_all_actions( $hook, null, 'citeoryx' );
+		}
+	}
+}
 
 /**
  * Drop plugin tables.
@@ -44,11 +77,13 @@ function citeoryx_drop_tables(): void {
 }
 
 /**
- * Delete plugin options.
+ * Delete plugin options and dynamic transients.
  *
  * @return void
  */
 function citeoryx_delete_options(): void {
+	global $wpdb;
+
 	$options = array(
 		'citeoryx_version',
 		'citeoryx_db_version',
@@ -60,6 +95,8 @@ function citeoryx_delete_options(): void {
 		'citeoryx_gsc_client',
 		'citeoryx_ai_provider',
 		'citeoryx_ai_provider_settings',
+		'citeoryx_ai_enabled',
+		'citeoryx_ai_timeout',
 		'citeoryx_last_change_detection',
 		'citeoryx_change_detection_window',
 		'citeoryx_last_incremental_scan',
@@ -86,6 +123,47 @@ function citeoryx_delete_options(): void {
 
 	foreach ( array( 'citeoryx_activation_redirect', 'citeoryx_gsc_connection_result', 'citeoryx_gsc_oauth_state' ) as $transient ) {
 		delete_transient( $transient );
+	}
+
+	$prefixes = array(
+		$wpdb->esc_like( 'citeoryx_ai_analysis_lock_' ) . '%',
+		$wpdb->esc_like( '_transient_citeoryx_' ) . '%',
+		$wpdb->esc_like( '_transient_timeout_citeoryx_' ) . '%',
+	);
+
+	foreach ( $prefixes as $pattern ) {
+		$wpdb->query( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+			$wpdb->prepare(
+				'DELETE FROM %i WHERE option_name LIKE %s',
+				$wpdb->options,
+				$pattern
+			)
+		);
+	}
+}
+
+/**
+ * Delete plugin revision metadata.
+ *
+ * @return void
+ */
+function citeoryx_delete_post_meta(): void {
+	global $wpdb;
+
+	$meta_keys = array(
+		'_citeoryx_proposal_hash',
+		'_citeoryx_base_content_hash',
+		'_citeoryx_change_summary',
+		'_citeoryx_proposal_published_at',
+		'_citeoryx_proposal_verified_at',
+	);
+
+	foreach ( $meta_keys as $meta_key ) {
+		$wpdb->delete( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+			$wpdb->postmeta,
+			array( 'meta_key' => $meta_key ),
+			array( '%s' )
+		);
 	}
 }
 

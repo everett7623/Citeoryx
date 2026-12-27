@@ -19,6 +19,7 @@ use Citeoryx\Support\Privacy;
 use Citeoryx\Integrations\SearchConsole\GoogleOAuth;
 use Citeoryx\Application\Notifications\WeeklyDigest;
 use Citeoryx\Application\Notifications\CriticalIssueNotifier;
+use Citeoryx\Application\Scan\ContentScanner;
 use Citeoryx\Application\Search\SearchIntegrationHealth;
 
 /**
@@ -50,12 +51,33 @@ class Plugin {
 	public function run(): void {
 		$this->set_locale();
 		$this->register_cache_invalidation();
+		$this->register_content_lifecycle();
 		$this->register_admin();
 		$this->register_rest();
 		$this->register_queue();
 		$this->register_privacy();
 		$this->run_migrations();
 		$this->register_cli();
+	}
+
+	/**
+	 * Keep indexed content inventory aligned when posts are trashed or deleted.
+	 *
+	 * @return void
+	 */
+	private function register_content_lifecycle(): void {
+		add_action( 'wp_trash_post', array( $this, 'handle_post_removed' ) );
+		add_action( 'before_delete_post', array( $this, 'handle_post_removed' ) );
+	}
+
+	/**
+	 * Remove trashed or deleted WordPress posts from inventory.
+	 *
+	 * @param int $post_id WordPress post ID.
+	 * @return void
+	 */
+	public function handle_post_removed( int $post_id ): void {
+		$this->container->get( ContentScanner::class )->remove_post( $post_id );
 	}
 
 	/**
@@ -190,5 +212,8 @@ class Plugin {
 		$schema_manager = $this->container->get( SchemaManager::class );
 		$schema_manager->maybe_upgrade();
 		Capabilities::maybe_upgrade();
+		if ( CITEORYX_VERSION !== get_option( 'citeoryx_version', '' ) ) {
+			update_option( 'citeoryx_version', CITEORYX_VERSION, false );
+		}
 	}
 }

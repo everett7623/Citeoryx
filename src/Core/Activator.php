@@ -27,10 +27,10 @@ class Activator {
 
 		Capabilities::assign();
 
-		update_option( 'citeoryx_version', CITEORYX_VERSION );
-		update_option( 'citeoryx_db_version', CITEORYX_DB_VERSION );
-		update_option( 'citeoryx_activated_at', current_time( 'mysql' ) );
-		update_option( 'citeoryx_remove_data_on_uninstall', false );
+		update_option( 'citeoryx_version', CITEORYX_VERSION, false );
+		update_option( 'citeoryx_db_version', CITEORYX_DB_VERSION, false );
+		add_option( 'citeoryx_activated_at', current_time( 'mysql' ), '', false );
+		add_option( 'citeoryx_remove_data_on_uninstall', false, '', false );
 
 		set_transient( 'citeoryx_activation_redirect', true, 30 );
 

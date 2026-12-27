@@ -68,4 +68,38 @@ class ScansControllerTest extends WP_UnitTestCase {
 			delete_option( 'citeoryx_last_incremental_scan' );
 		}
 	}
+
+	public function test_stale_running_scan_auto_fails_and_unblocks_new_scan(): void {
+		$repo       = new ScanRunRepository();
+		$scheduler  = ( new Container() )->get( Scheduler::class );
+		$stale_run  = $scheduler->enqueue_scan( 'full' );
+		$stale_time = current_datetime()->modify( '-2 hours' )->format( 'Y-m-d H:i:s' );
+
+		$stale_run->config['last_activity_at'] = $stale_time;
+		$repo->update_config( $stale_run->id, $stale_run->config );
+
+		$this->assertNull( $repo->find_running() );
+		$refreshed = $repo->find( $stale_run->id );
+		$this->assertNotNull( $refreshed );
+		$this->assertSame( 'failed', $refreshed->status );
+
+		$fresh_run    = $scheduler->enqueue_scan( 'full' );
+		$this->run_id = (int) $fresh_run->id;
+		$this->assertNotSame( $stale_run->id, $fresh_run->id );
+		$this->assertSame( 'queued', $fresh_run->status );
+	}
+
+	public function test_cancel_scan_endpoint_cancels_active_run(): void {
+		$controller   = new ScansController( new Container() );
+		$scheduler    = ( new Container() )->get( Scheduler::class );
+		$run          = $scheduler->enqueue_scan( 'full' );
+		$this->run_id = (int) $run->id;
+
+		$request = new WP_REST_Request( 'POST', '/citeoryx/v1/scans/' . $run->id . '/cancel' );
+		$request->set_param( 'id', $run->id );
+		$response = $controller->cancel_scan( $request );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( 'cancelled', $response->get_data()['data']['status'] );
+	}
 }

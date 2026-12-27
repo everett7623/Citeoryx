@@ -106,4 +106,71 @@ class IssueEngineTest extends WP_UnitTestCase {
 		$this->assertNotNull( $refreshed );
 		$this->assertSame( 'resolved', $refreshed->status );
 	}
+
+	/**
+	 * Standard WordPress body with H2 headings and no body H1 should not trigger title structure issue.
+	 *
+	 * @return void
+	 */
+	public function test_body_with_h2_and_no_h1_does_not_flag_title_structure(): void {
+		$item                = new ContentItem();
+		$item->object_type   = 'post';
+		$item->post_type     = 'post';
+		$item->canonical_url = home_url( '/valid-headings' );
+		$item->url_hash      = md5( $item->canonical_url );
+		$item->metadata      = array(
+			'word_count' => 600,
+			'headings'   => array(
+				1 => 0,
+				2 => 2,
+				3 => 1,
+			),
+		);
+		$item->id            = $this->content_repo->save( $item );
+
+		$issues = $this->engine->analyze( $item );
+		$codes  = array_map( static fn ( $i ) => $i->issue_code, $issues );
+		$this->assertNotContains( 'CX_CONTENT_TITLE_STRUCTURE', $codes );
+	}
+
+	/**
+	 * Duplicate H1 in post body or missing H2 in long content should trigger title structure issue.
+	 *
+	 * @return void
+	 */
+	public function test_duplicate_body_h1_and_missing_h2_flag_title_structure(): void {
+		$duplicate_h1                = new ContentItem();
+		$duplicate_h1->object_type   = 'post';
+		$duplicate_h1->post_type     = 'post';
+		$duplicate_h1->canonical_url = home_url( '/duplicate-h1' );
+		$duplicate_h1->url_hash      = md5( $duplicate_h1->canonical_url );
+		$duplicate_h1->metadata      = array(
+			'word_count' => 250,
+			'headings'   => array(
+				1 => 1,
+				2 => 2,
+			),
+		);
+		$duplicate_h1->id            = $this->content_repo->save( $duplicate_h1 );
+
+		$dup_codes = array_map( static fn ( $i ) => $i->issue_code, $this->engine->analyze( $duplicate_h1 ) );
+		$this->assertContains( 'CX_CONTENT_TITLE_STRUCTURE', $dup_codes );
+
+		$missing_h2                = new ContentItem();
+		$missing_h2->object_type   = 'post';
+		$missing_h2->post_type     = 'post';
+		$missing_h2->canonical_url = home_url( '/missing-h2' );
+		$missing_h2->url_hash      = md5( $missing_h2->canonical_url );
+		$missing_h2->metadata      = array(
+			'word_count' => 500,
+			'headings'   => array(
+				1 => 0,
+				2 => 0,
+			),
+		);
+		$missing_h2->id            = $this->content_repo->save( $missing_h2 );
+
+		$missing_codes = array_map( static fn ( $i ) => $i->issue_code, $this->engine->analyze( $missing_h2 ) );
+		$this->assertContains( 'CX_CONTENT_TITLE_STRUCTURE', $missing_codes );
+	}
 }

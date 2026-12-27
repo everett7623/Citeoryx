@@ -8,8 +8,12 @@
 namespace Citeoryx\Tests\Unit;
 
 use Citeoryx\Application\Scan\ContentScanner;
+use Citeoryx\Domain\Content\BlockParser;
 use Citeoryx\Domain\Content\ContentRepository;
+use Citeoryx\Domain\Issue\Issue;
+use Citeoryx\Domain\Issue\IssueRepository;
 use Citeoryx\Domain\Link\LinkRepository;
+use Citeoryx\Domain\Metrics\MetricsRepository;
 use Citeoryx\Integrations\SeoPlugins\SeoPluginAdapterFactory;
 use WP_UnitTestCase;
 
@@ -99,5 +103,78 @@ class ContentScannerTest extends WP_UnitTestCase {
 		$this->assertNull( $repo->find_by_url_hash( $old_hash ) );
 		$this->assertSame( '2026-10-15 09:00:00', $updated->last_reviewed_at );
 		$this->assertSame( 42, $updated->assigned_user_id );
+	}
+
+	public function test_block_parser_counts_cjk_and_mixed_words_and_html_headings(): void {
+		$parser = new BlockParser();
+
+		$this->assertSame( 10, $parser->word_count( '<p>这是一段中文测试文章</p>' ) );
+		$this->assertSame( 9, $parser->word_count( '<!-- wp:paragraph --><p>WordPress 内容健康度监控 2026</p><!-- /wp:paragraph -->' ) );
+
+		$block_html = '<!-- wp:heading {"level":2} --><h2>Section</h2><!-- /wp:heading --><!-- wp:html --><h3>Raw HTML Heading</h3><!-- /wp:html -->';
+		$headings   = $parser->count_headings( $block_html );
+		$this->assertSame( 0, $headings[1] );
+		$this->assertSame( 1, $headings[2] );
+		$this->assertSame( 1, $headings[3] );
+	}
+
+	public function test_inbound_link_target_content_id_is_backfilled_when_target_is_scanned_later(): void {
+		$this->set_permalink_structure( '/%postname%/' );
+		$target_id = self::factory()->post->create( array( 'post_name' => 'target-article' ) );
+		$source_id = self::factory()->post->create(
+			array(
+				'post_name'    => 'source-article',
+				'post_content' => '<p><a href="' . esc_url( get_permalink( $target_id ) ) . '">Read target</a></p>',
+			)
+		);
+
+		$content_repo = new ContentRepository();
+		$link_repo    = new LinkRepository();
+		$scanner      = new ContentScanner( $content_repo, $link_repo, new SeoPluginAdapterFactory() );
+
+		$source_item = $scanner->scan_post( $source_id );
+		$target_item = $scanner->scan_post( $target_id );
+
+		$this->assertNotNull( $source_item );
+		$this->assertNotNull( $target_item );
+		$this->assertSame( 1, $link_repo->count_inbound( $target_item->id ) );
+	}
+
+	public function test_remove_post_cleans_inventory_issues_links_and_metrics(): void {
+		$post_id      = self::factory()->post->create(
+			array(
+				'post_content' => '<p><a href="https://example.com/ref">Reference</a></p>',
+			)
+		);
+		$content_repo = new ContentRepository();
+		$link_repo    = new LinkRepository();
+		$issue_repo   = new IssueRepository();
+		$metrics_repo = new MetricsRepository();
+		$scanner      = new ContentScanner( $content_repo, $link_repo, new SeoPluginAdapterFactory(), $issue_repo, $metrics_repo );
+
+		$item = $scanner->scan_post( $post_id );
+		$this->assertNotNull( $item );
+
+		$issue             = new Issue();
+		$issue->content_id = $item->id;
+		$issue->issue_code = 'CX_CONTENT_THIN_VALUE';
+		$issue->category   = 'content';
+		$issue->title      = 'Thin';
+		$issue_repo->save( $issue );
+		$metrics_repo->save(
+			$item->id,
+			'2026-10-15',
+			'gsc',
+			array(
+				'impressions' => 10,
+				'clicks'      => 2,
+			)
+		);
+
+		$this->assertTrue( $scanner->remove_post( $post_id ) );
+		$this->assertNull( $content_repo->find( $item->id ) );
+		$this->assertSame( 0, $issue_repo->list( array( 'content_id' => $item->id ) )['total'] );
+		$this->assertSame( 0, $link_repo->count_outbound( $item->id ) );
+		$this->assertSame( array(), $metrics_repo->get_recent( $item->id, 'gsc', 365 ) );
 	}
 }

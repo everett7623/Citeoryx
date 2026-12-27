@@ -46,6 +46,49 @@ class ContentRepository {
 	}
 
 	/**
+	 * Fetch scannable post IDs after an immutable ID cursor.
+	 *
+	 * @param array<string> $post_types     Post types.
+	 * @param int           $after_id       Exclusive post ID cursor.
+	 * @param int           $limit          Maximum batch size.
+	 * @param string|null   $modified_after Optional inclusive modified timestamp.
+	 * @return array<int>
+	 */
+	public function scan_post_ids_after( array $post_types, int $after_id = 0, int $limit = 50, ?string $modified_after = null ): array {
+		global $wpdb;
+
+		if ( empty( $post_types ) ) {
+			return array();
+		}
+
+		$limit        = max( 1, min( 100, $limit ) );
+		$placeholders = implode( ', ', array_fill( 0, count( $post_types ), '%s' ) );
+		$args         = array( $wpdb->posts, max( 0, $after_id ) );
+		$where_extra  = '';
+
+		if ( null !== $modified_after && '' !== $modified_after ) {
+			$where_extra = ' AND post_modified >= %s';
+			$args[]      = $modified_after;
+		}
+
+		$args = array_merge( $args, array_values( $post_types ), array( $limit ) );
+
+		// Placeholder count matches the validated post-type list; all values are bound via prepare.
+		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber
+		$ids = $wpdb->get_col( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+			$wpdb->prepare(
+				"SELECT ID FROM %i WHERE ID > %d{$where_extra}
+				AND post_status IN ('publish', 'future', 'draft', 'private')
+				AND post_type IN ({$placeholders}) ORDER BY ID ASC LIMIT %d",
+				...$args
+			)
+		);
+		// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber
+
+		return array_map( 'intval', $ids ?: array() );
+	}
+
+	/**
 	 * Get table name.
 	 *
 	 * @return string
@@ -182,6 +225,29 @@ class ContentRepository {
 		RestResponseCache::invalidate();
 
 		return (int) $wpdb->insert_id;
+	}
+
+	/**
+	 * Delete a content item by ID.
+	 *
+	 * @param int $id Content item ID.
+	 * @return bool
+	 */
+	public function delete( int $id ): bool {
+		global $wpdb;
+
+		$deleted = $wpdb->delete( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+			$this->table(),
+			array( 'id' => $id ),
+			array( '%d' )
+		);
+
+		if ( false !== $deleted && $deleted > 0 ) {
+			RestResponseCache::invalidate();
+			return true;
+		}
+
+		return false;
 	}
 
 	/**

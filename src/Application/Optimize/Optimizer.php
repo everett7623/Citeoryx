@@ -65,7 +65,7 @@ class Optimizer {
 		$issues = $issues['items'];
 		$meta   = $item->metadata;
 
-		$health = $this->health_scorer->score( $item );
+		$health = $this->health_scorer->score( $item, $issues );
 		$aeo    = $this->aeo_scorer->score( $item );
 
 		$recommendations = array();
@@ -151,7 +151,7 @@ class Optimizer {
 			),
 			'CX_CONTENT_TITLE_STRUCTURE'  => array(
 				'category' => 'structure',
-				'title'    => __( '添加 H1 标题', 'citeoryx' ),
+				'title'    => __( '优化标题层级结构', 'citeoryx' ),
 				'action'   => __( '编辑内容', 'citeoryx' ),
 			),
 			'CX_LINK_ORPHANED'            => array(

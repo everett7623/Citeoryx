@@ -10,8 +10,10 @@ namespace Citeoryx\Application\Scan;
 use Citeoryx\Domain\Content\ContentItem;
 use Citeoryx\Domain\Content\ContentRepository;
 use Citeoryx\Domain\Content\BlockParser;
+use Citeoryx\Domain\Issue\IssueRepository;
 use Citeoryx\Domain\Link\Link;
 use Citeoryx\Domain\Link\LinkRepository;
+use Citeoryx\Domain\Metrics\MetricsRepository;
 use Citeoryx\Integrations\SeoPlugins\SeoPluginAdapterFactory;
 
 /**
@@ -22,16 +24,22 @@ class ContentScanner {
 	private ContentRepository $content_repo;
 	private LinkRepository $link_repo;
 	private SeoPluginAdapterFactory $seo_factory;
+	private IssueRepository $issue_repo;
+	private MetricsRepository $metrics_repo;
 	private BlockParser $parser;
 
 	public function __construct(
 		ContentRepository $content_repo,
 		LinkRepository $link_repo,
-		SeoPluginAdapterFactory $seo_factory
+		SeoPluginAdapterFactory $seo_factory,
+		?IssueRepository $issue_repo = null,
+		?MetricsRepository $metrics_repo = null
 	) {
 		$this->content_repo = $content_repo;
 		$this->link_repo    = $link_repo;
 		$this->seo_factory  = $seo_factory;
+		$this->issue_repo   = $issue_repo ?? new IssueRepository();
+		$this->metrics_repo = $metrics_repo ?? new MetricsRepository();
 		$this->parser       = new BlockParser();
 	}
 
@@ -98,8 +106,11 @@ class ContentScanner {
 		);
 
 		$item->metadata = $metadata;
-		$item->id       = $this->content_repo->save( $item );
+		if ( ! $item->id ) {
+			$item->id = $this->content_repo->save( $item );
+		}
 
+		$this->link_repo->backfill_target_content_id( $item->id, $item->url_hash );
 		$this->link_repo->delete_by_source( $item->id );
 
 		$site_host = strtolower( (string) wp_parse_url( home_url(), PHP_URL_HOST ) );
@@ -236,6 +247,76 @@ class ContentScanner {
 			'next_offset' => max( 0, $offset ) + count( $post_ids ),
 			'complete'    => count( $post_ids ) < $limit,
 		);
+	}
+
+	/**
+	 * Scan one bounded batch using an immutable post ID cursor.
+	 *
+	 * @param array<string> $post_types     Post types.
+	 * @param int           $after_id       Exclusive post ID cursor.
+	 * @param int           $limit          Batch size.
+	 * @param string|null   $modified_after Only include content modified at or after this timestamp.
+	 * @return array{items: array<ContentItem>, scanned: int, failed: int, last_id: int, complete: bool}
+	 */
+	public function scan_batch_after_id( array $post_types, int $after_id = 0, int $limit = 50, ?string $modified_after = null ): array {
+		$post_types = $this->get_scan_post_types( $post_types );
+		$limit      = max( 1, min( 100, $limit ) );
+		if ( empty( $post_types ) ) {
+			return array(
+				'items'    => array(),
+				'scanned'  => 0,
+				'failed'   => 0,
+				'last_id'  => max( 0, $after_id ),
+				'complete' => true,
+			);
+		}
+
+		$post_ids = $this->content_repo->scan_post_ids_after( $post_types, $after_id, $limit, $modified_after );
+		$items    = array();
+		$failed   = 0;
+		$last_id  = max( 0, $after_id );
+
+		foreach ( $post_ids as $post_id ) {
+			$last_id = (int) $post_id;
+			$post    = get_post( $last_id );
+			$item    = $post ? $this->scan_post( $last_id, $post->post_type ) : null;
+			if ( $item ) {
+				$items[] = $item;
+			} else {
+				++$failed;
+			}
+		}
+
+		return array(
+			'items'    => $items,
+			'scanned'  => count( $items ),
+			'failed'   => $failed,
+			'last_id'  => $last_id,
+			'complete' => count( $post_ids ) < $limit,
+		);
+	}
+
+	/**
+	 * Remove a deleted or trashed WordPress post and all associated records from inventory.
+	 *
+	 * @param int $post_id WordPress post ID.
+	 * @return bool True when an indexed inventory record was removed.
+	 */
+	public function remove_post( int $post_id ): bool {
+		if ( $post_id <= 0 ) {
+			return false;
+		}
+
+		$item = $this->content_repo->find_by_object( 'post', $post_id );
+		if ( ! $item || ! $item->id ) {
+			return false;
+		}
+
+		$this->issue_repo->delete_by_content( $item->id );
+		$this->link_repo->delete_by_content( $item->id );
+		$this->metrics_repo->delete_by_content( $item->id );
+
+		return $this->content_repo->delete( $item->id );
 	}
 
 	/**

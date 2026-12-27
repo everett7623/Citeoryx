@@ -8,6 +8,7 @@
 namespace Citeoryx\Core;
 
 use Citeoryx\Application\Notifications\WeeklyDigest;
+use Citeoryx\Infrastructure\Queue\AiAnalysisQueue;
 
 /**
  * Handles plugin deactivation.
@@ -20,7 +21,7 @@ class Deactivator {
 	 * @return void
 	 */
 	public static function deactivate(): void {
-		$timestamps = array(
+		$hooks = array(
 			'citeoryx_hourly_change_detection',
 			'citeoryx_change_detection_batch',
 			'citeoryx_daily_incremental_scan',
@@ -32,13 +33,14 @@ class Deactivator {
 			'citeoryx_recalc_health_batch',
 			'citeoryx_check_links_batch',
 			'citeoryx_import_search_performance_batch',
+			AiAnalysisQueue::HOOK,
 			WeeklyDigest::HOOK,
 		);
 
-		foreach ( $timestamps as $hook ) {
-			wp_clear_scheduled_hook( $hook );
+		foreach ( $hooks as $hook ) {
+			wp_unschedule_hook( $hook );
 			if ( function_exists( 'as_unschedule_all_actions' ) ) {
-				as_unschedule_all_actions( $hook, array(), 'citeoryx' );
+				as_unschedule_all_actions( $hook, null, 'citeoryx' );
 			}
 		}
 	}

@@ -123,7 +123,9 @@ class Container {
 				return new ContentScanner(
 					$this->get( ContentRepository::class ),
 					$this->get( LinkRepository::class ),
-					$this->get( SeoPluginAdapterFactory::class )
+					$this->get( SeoPluginAdapterFactory::class ),
+					$this->get( IssueRepository::class ),
+					$this->get( MetricsRepository::class )
 				);
 			case IssueEngine::class:
 				return new IssueEngine(

@@ -209,6 +209,53 @@ class LinkRepository {
 	}
 
 	/**
+	 * Backfill target_content_id for previously scanned internal links matching a URL hash.
+	 *
+	 * @param int    $content_id Content item ID.
+	 * @param string $url_hash   Target URL hash.
+	 * @return int Number of updated link rows.
+	 */
+	public function backfill_target_content_id( int $content_id, string $url_hash ): int {
+		global $wpdb;
+
+		if ( $content_id <= 0 || '' === $url_hash ) {
+			return 0;
+		}
+
+		$updated = $wpdb->query( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+			$wpdb->prepare(
+				'UPDATE %i SET target_content_id = %d WHERE is_internal = 1 AND target_url_hash = %s AND source_content_id != %d AND (target_content_id IS NULL OR target_content_id != %d)',
+				$this->table(),
+				$content_id,
+				$url_hash,
+				$content_id,
+				$content_id
+			)
+		);
+
+		return is_int( $updated ) ? $updated : 0;
+	}
+
+	/**
+	 * Remove outbound links and unlink inbound references for a deleted content item.
+	 *
+	 * @param int $content_id Content item ID.
+	 * @return void
+	 */
+	public function delete_by_content( int $content_id ): void {
+		global $wpdb;
+
+		$this->delete_by_source( $content_id );
+		$wpdb->query( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+			$wpdb->prepare(
+				'UPDATE %i SET target_content_id = NULL WHERE target_content_id = %d',
+				$this->table(),
+				$content_id
+			)
+		);
+	}
+
+	/**
 	 * Get links for HTTP status check.
 	 *
 	 * @param int $limit Number of links.

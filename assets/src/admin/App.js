@@ -79,12 +79,17 @@ const App = () => {
 		? navigation.hash
 		: tabs[ 0 ].name;
 
+	const tabNames = tabs.map( ( tab ) => tab.name ).join( ',' );
+	const tabsRef = useRef( tabs );
+	tabsRef.current = tabs;
+
 	useEffect( () => {
 		const handleHashChange = () => {
+			const currentTabs = tabsRef.current;
 			const hash = window.location.hash.replace( /^#\//, '' );
-			const target = tabs.some( ( tab ) => tab.name === hash )
+			const target = currentTabs.some( ( tab ) => tab.name === hash )
 				? hash
-				: tabs[ 0 ].name;
+				: currentTabs[ 0 ].name;
 			if ( target !== selectedTabRef.current ) {
 				selectedTabRef.current = target;
 				setNavigation( ( previous ) => ( {
@@ -96,7 +101,7 @@ const App = () => {
 		window.addEventListener( 'hashchange', handleHashChange );
 		return () =>
 			window.removeEventListener( 'hashchange', handleHashChange );
-	} );
+	}, [ tabNames ] );
 
 	const renderTab = ( tab ) => {
 		switch ( tab.name ) {

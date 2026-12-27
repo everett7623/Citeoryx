@@ -37,4 +37,41 @@ class ScorerTest extends WP_UnitTestCase {
 		$status = ( new ContentStatusClassifier() )->classify( array( $issue ), 92 );
 		$this->assertSame( CITEORYX_STATUS_ORPHANED, $status );
 	}
+
+	public function test_health_scorer_applies_issue_penalties_and_reweights_without_search_metrics(): void {
+		$item           = new ContentItem();
+		$item->metadata = array(
+			'word_count'     => 700,
+			'author_id'      => 1,
+			'internal_links' => 2,
+			'headings'       => array( 2 => 2 ),
+		);
+
+		$baseline = ( new HealthScorer() )->score( $item );
+		$broken   = new Issue();
+
+		$broken->issue_code = 'CX_LINK_BROKEN_EXTERNAL';
+		$with_broken        = ( new HealthScorer() )->score( $item, array( $broken ) );
+
+		$this->assertLessThan( $baseline['score'], $with_broken['score'] );
+		$this->assertSame( 60, $with_broken['components']['link_integrity'] );
+		$this->assertSame( 'medium', $baseline['confidence'] );
+	}
+
+	public function test_ai_readiness_scorer_evaluates_structure_extract(): void {
+		$item           = new ContentItem();
+		$item->metadata = array(
+			'word_count'  => 700,
+			'author_id'   => 1,
+			'block_count' => 1,
+			'image_count' => 0,
+			'headings'    => array(
+				1 => 1,
+				2 => 0,
+			),
+		);
+
+		$ai = ( new AiReadinessScorer() )->score( $item );
+		$this->assertLessThan( 100, $ai['components']['structure_extract'] );
+	}
 }

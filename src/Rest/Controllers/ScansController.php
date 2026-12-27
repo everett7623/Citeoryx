@@ -47,6 +47,18 @@ class ScansController extends BaseController {
 				),
 			)
 		);
+
+		register_rest_route(
+			$namespace,
+			'/scans/(?P<id>\d+)/cancel',
+			array(
+				array(
+					'methods'             => 'POST',
+					'callback'            => array( $this, 'cancel_scan' ),
+					'permission_callback' => array( $this, 'scan_permissions_check' ),
+				),
+			)
+		);
 	}
 
 	/**
@@ -95,6 +107,23 @@ class ScansController extends BaseController {
 	public function get_scan( WP_REST_Request $request ): \WP_REST_Response {
 		$repo = $this->container->get( ScanRunRepository::class );
 		$run  = $repo->find( (int) $request->get_param( 'id' ) );
+
+		if ( ! $run ) {
+			return $this->error( __( 'Scan not found.', 'citeoryx' ), 404 );
+		}
+
+		return $this->success( $run->to_array() );
+	}
+
+	/**
+	 * Cancel an active scan run.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return \WP_REST_Response
+	 */
+	public function cancel_scan( WP_REST_Request $request ): \WP_REST_Response {
+		$scheduler = $this->container->get( Scheduler::class );
+		$run       = $scheduler->cancel_scan( (int) $request->get_param( 'id' ) );
 
 		if ( ! $run ) {
 			return $this->error( __( 'Scan not found.', 'citeoryx' ), 404 );

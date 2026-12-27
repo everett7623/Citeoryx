@@ -176,6 +176,31 @@ class MetricsRepository {
 	}
 
 	/**
+	 * Delete daily metrics and query snapshots belonging to a content item.
+	 *
+	 * @param int $content_id Content ID.
+	 * @return void
+	 */
+	public function delete_by_content( int $content_id ): void {
+		global $wpdb;
+
+		$deleted_daily = $wpdb->delete( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+			$this->table(),
+			array( 'content_id' => $content_id ),
+			array( '%d' )
+		);
+		$deleted_query = $wpdb->delete( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+			$this->query_table(),
+			array( 'content_id' => $content_id ),
+			array( '%d' )
+		);
+
+		if ( ( false !== $deleted_daily && $deleted_daily > 0 ) || ( false !== $deleted_query && $deleted_query > 0 ) ) {
+			RestResponseCache::invalidate();
+		}
+	}
+
+	/**
 	 * Get latest metrics for content.
 	 *
 	 * @param int    $content_id Content ID.

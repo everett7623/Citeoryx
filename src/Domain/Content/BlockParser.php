@@ -87,21 +87,59 @@ class BlockParser {
 		);
 
 		if ( has_blocks( $content ) ) {
-			$blocks = $this->parse_blocks( $content );
-			foreach ( $blocks as $block ) {
-				if ( strpos( $block['name'] ?? '', 'heading' ) !== false ) {
-					$level                  = $block['attrs']['level'] ?? 2;
-					$counts[ (int) $level ] = ( $counts[ (int) $level ] ?? 0 ) + 1;
-				}
+			foreach ( parse_blocks( $content ) as $block ) {
+				$this->count_block_headings( $block, $counts );
 			}
 		} else {
-			preg_match_all( '/<h([1-6])[^>]*>/i', $content, $matches );
-			foreach ( $matches[1] as $level ) {
-				$counts[ (int) $level ] = ( $counts[ (int) $level ] ?? 0 ) + 1;
-			}
+			$this->count_html_headings( $content, $counts );
 		}
 
 		return $counts;
+	}
+
+	/**
+	 * Recursively count headings inside parsed blocks and raw HTML blocks.
+	 *
+	 * @param array<string, mixed> $block  Parsed block.
+	 * @param array<int, int>      $counts Heading counts by level.
+	 * @return void
+	 */
+	private function count_block_headings( array $block, array &$counts ): void {
+		$name = (string) ( $block['blockName'] ?? '' );
+
+		if ( '' !== $name && false !== strpos( $name, 'heading' ) ) {
+			$level = (int) ( $block['attrs']['level'] ?? 2 );
+			if ( isset( $counts[ $level ] ) ) {
+				++$counts[ $level ];
+			}
+		} elseif ( ! empty( $block['innerHTML'] ) ) {
+			$this->count_html_headings( (string) $block['innerHTML'], $counts );
+		}
+
+		if ( ! empty( $block['innerBlocks'] ) && is_array( $block['innerBlocks'] ) ) {
+			foreach ( $block['innerBlocks'] as $inner ) {
+				if ( is_array( $inner ) ) {
+					$this->count_block_headings( $inner, $counts );
+				}
+			}
+		}
+	}
+
+	/**
+	 * Count HTML heading tags in a markup fragment.
+	 *
+	 * @param string          $html   HTML fragment.
+	 * @param array<int, int> $counts Heading counts by level.
+	 * @return void
+	 */
+	private function count_html_headings( string $html, array &$counts ): void {
+		preg_match_all( '/<h([1-6])\b[^>]*>/i', $html, $matches );
+		foreach ( $matches[1] as $level ) {
+			$level_int = (int) $level;
+			if ( isset( $counts[ $level_int ] ) ) {
+				++$counts[ $level_int ];
+			}
+		}
 	}
 
 	/**
@@ -140,13 +178,33 @@ class BlockParser {
 	}
 
 	/**
-	 * Count words in content.
+	 * Count words in content, supporting both CJK characters and alphabetic words.
 	 *
 	 * @param string $content Post content.
 	 * @return int
 	 */
 	public function word_count( string $content ): int {
-		$text = wp_strip_all_tags( $content );
-		return str_word_count( $text );
+		$without_comments = preg_replace( '/<!--.*?-->/s', ' ', $content );
+		$text             = html_entity_decode(
+			wp_strip_all_tags( is_string( $without_comments ) ? $without_comments : $content, true ),
+			ENT_QUOTES | ENT_HTML5,
+			'UTF-8'
+		);
+		$text             = trim( $text );
+
+		if ( '' === $text ) {
+			return 0;
+		}
+
+		$cjk_pattern = '/[\x{4e00}-\x{9fff}\x{3400}-\x{4dbf}\x{f900}-\x{faff}\x{3040}-\x{30ff}\x{ac00}-\x{d7af}]/u';
+		$cjk_count   = (int) preg_match_all( $cjk_pattern, $text );
+		$non_cjk     = preg_replace( $cjk_pattern, ' ', $text );
+		$word_count  = 0;
+
+		if ( is_string( $non_cjk ) && '' !== trim( $non_cjk ) ) {
+			$word_count = (int) preg_match_all( '/[\p{L}\p{N}]+(?:[\'\-][\p{L}\p{N}]+)*/u', $non_cjk );
+		}
+
+		return $cjk_count + $word_count;
 	}
 }

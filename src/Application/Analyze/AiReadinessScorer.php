@@ -56,9 +56,16 @@ class AiReadinessScorer {
 		}
 
 		// Structure extract.
-		$block_count = $meta['block_count'] ?? 0;
-		if ( $block_count > 0 && ( $meta['image_count'] ?? 0 ) > 0 ) {
-			$components['structure_extract'] -= 0; // baseline ok.
+		$block_count   = (int) ( $meta['block_count'] ?? 0 );
+		$heading_total = is_array( $headings ) ? array_sum( $headings ) : 0;
+		if ( ( $headings[1] ?? 0 ) > 0 ) {
+			$components['structure_extract'] -= 15;
+		}
+		if ( $word_count > 300 && $heading_total < 2 ) {
+			$components['structure_extract'] -= 20;
+		}
+		if ( $word_count > 600 && 0 === (int) ( $meta['image_count'] ?? 0 ) && $block_count < 3 ) {
+			$components['structure_extract'] -= 15;
 		}
 
 		// Freshness.
@@ -83,9 +90,16 @@ class AiReadinessScorer {
 			$score += max( 0, min( 100, $value ) ) * $weights[ $key ];
 		}
 
+		$confidence = 'medium';
+		if ( $word_count < 150 ) {
+			$confidence = 'low';
+		} elseif ( $word_count >= 300 && $heading_total >= 2 && ! empty( $meta['author_id'] ) && $external >= 1 ) {
+			$confidence = 'high';
+		}
+
 		return array(
 			'score'      => round( $score, 2 ),
-			'confidence' => 'medium',
+			'confidence' => $confidence,
 			'components' => array_map(
 				static function ( $v ) {
 					return max( 0, min( 100, $v ) );

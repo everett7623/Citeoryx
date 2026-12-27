@@ -248,6 +248,64 @@ class IssueRepository {
 	}
 
 	/**
+	 * Resolve open or in-progress issues whose codes are no longer active.
+	 *
+	 * @param int           $content_id   Content ID.
+	 * @param array<string> $active_codes Currently detected issue codes.
+	 * @return void
+	 */
+	public function resolve_missing( int $content_id, array $active_codes ): void {
+		global $wpdb;
+
+		$now = current_time( 'mysql' );
+		if ( empty( $active_codes ) ) {
+			$updated = $wpdb->query( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+				$wpdb->prepare(
+					"UPDATE %i SET status = 'resolved', resolved_at = %s WHERE content_id = %d AND status IN ('open', 'in_progress')",
+					$this->table(),
+					$now,
+					$content_id
+				)
+			);
+		} else {
+			$placeholders = implode( ',', array_fill( 0, count( $active_codes ), '%s' ) );
+			$query_args   = array_merge( array( $this->table(), $now, $content_id ), array_values( $active_codes ) );
+			$updated      = $wpdb->query( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+				// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Dynamic placeholders match the issue-code array.
+				$wpdb->prepare(
+					// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Placeholder list is generated from a fixed %s token.
+					"UPDATE %i SET status = 'resolved', resolved_at = %s WHERE content_id = %d AND status IN ('open', 'in_progress') AND issue_code NOT IN ({$placeholders})",
+					$query_args
+				)
+			);
+		}
+
+		if ( is_int( $updated ) && $updated > 0 ) {
+			RestResponseCache::invalidate();
+		}
+	}
+
+	/**
+	 * Delete all issues belonging to a content item.
+	 *
+	 * @param int $content_id Content ID.
+	 * @return void
+	 */
+	public function delete_by_content( int $content_id ): void {
+		global $wpdb;
+
+		$deleted = $wpdb->delete( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+			$this->table(),
+			array( 'content_id' => $content_id ),
+			array( '%d' )
+		);
+
+		if ( false !== $deleted && $deleted > 0 ) {
+			RestResponseCache::invalidate();
+		}
+	}
+
+	/**
 	 * Count open issues grouped by a supported reporting dimension.
 	 *
 	 * @param string $dimension Dimension name.

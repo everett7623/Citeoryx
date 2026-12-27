@@ -14,6 +14,7 @@ use Citeoryx\Application\Search\SearchPerformanceImporter;
 use Citeoryx\Domain\Content\ContentRepository;
 use Citeoryx\Domain\Scan\ScanRun;
 use Citeoryx\Domain\Scan\ScanRunRepository;
+use Citeoryx\Infrastructure\Logging\Logger;
 
 /**
  * Schedules and runs bounded background tasks.
@@ -120,10 +121,12 @@ class Scheduler {
 		$run->config       = array_merge(
 			$config,
 			array(
-				'post_types'      => $post_types,
-				'offset'          => 0,
-				'modified_after'  => $modified_after,
-				'scan_started_at' => $scan_started_at,
+				'post_types'       => $post_types,
+				'after_id'         => 0,
+				'offset'           => 0,
+				'modified_after'   => $modified_after,
+				'scan_started_at'  => $scan_started_at,
+				'last_activity_at' => $scan_started_at,
 			)
 		);
 
@@ -137,6 +140,30 @@ class Scheduler {
 		if ( ! $this->schedule_run( $run->id ) ) {
 			$this->scan_repo->mark_failed( $run->id, __( '无法调度扫描任务。', 'citeoryx' ) );
 			$run = $this->scan_repo->find( $run->id ) ?: $run;
+		}
+
+		return $run;
+	}
+
+	/**
+	 * Cancel an active scan run and clear its queued continuation.
+	 *
+	 * @param int $run_id Run ID.
+	 * @return ScanRun|null
+	 */
+	public function cancel_scan( int $run_id ): ?ScanRun {
+		$run = $this->scan_repo->find( $run_id );
+		if ( ! $run ) {
+			return null;
+		}
+
+		if ( in_array( $run->status, array( 'queued', 'running' ), true ) ) {
+			$this->scan_repo->mark_cancelled( $run_id );
+			wp_clear_scheduled_hook( 'citeoryx_run_scan', array( 'run_id' => $run_id ) );
+			if ( function_exists( 'as_unschedule_all_actions' ) ) {
+				as_unschedule_all_actions( 'citeoryx_run_scan', array( 'run_id' => $run_id ), 'citeoryx' );
+			}
+			$run = $this->scan_repo->find( $run_id ) ?: $run;
 		}
 
 		return $run;
@@ -161,9 +188,9 @@ class Scheduler {
 
 		try {
 			$config = $run->config;
-			$batch  = $this->scanner->scan_batch(
+			$batch  = $this->scanner->scan_batch_after_id(
 				(array) ( $config['post_types'] ?? array() ),
-				(int) ( $config['offset'] ?? 0 ),
+				(int) ( $config['after_id'] ?? 0 ),
 				50,
 				! empty( $config['modified_after'] ) ? (string) $config['modified_after'] : null
 			);
@@ -174,12 +201,23 @@ class Scheduler {
 					$this->issue_engine->analyze( $item );
 				} catch ( \Throwable $exception ) {
 					++$failed;
+					Logger::error(
+						'Content analysis failed during scan batch',
+						array(
+							'run_id'     => $run_id,
+							'content_id' => $item->id,
+							'exception'  => get_class( $exception ),
+							'message'    => $exception->getMessage(),
+						)
+					);
 				}
 			}
 
-			$processed        = $run->processed_items + $batch['scanned'];
-			$config['offset'] = $batch['next_offset'];
-			$run_status       = $batch['complete'] ? 'completed' : 'running';
+			$processed                  = $run->processed_items + $batch['scanned'];
+			$config['after_id']         = $batch['last_id'];
+			$config['offset']           = $processed;
+			$config['last_activity_at'] = current_time( 'mysql' );
+			$run_status                 = $batch['complete'] ? 'completed' : 'running';
 			$this->scan_repo->update_progress( $run_id, $processed, $failed, $run_status, $run->total_items );
 
 			if ( $batch['complete'] ) {
@@ -199,6 +237,14 @@ class Scheduler {
 				$this->scan_repo->mark_failed( $run_id, __( '无法继续调度扫描任务。', 'citeoryx' ) );
 			}
 		} catch ( \Throwable $exception ) {
+			Logger::error(
+				'Scan batch failed',
+				array(
+					'run_id'    => $run_id,
+					'exception' => get_class( $exception ),
+					'message'   => $exception->getMessage(),
+				)
+			);
 			$this->scan_repo->mark_failed( $run_id, $exception->getMessage() );
 		}
 	}
@@ -260,7 +306,9 @@ class Scheduler {
 			$last_id = (int) $item->id;
 		}
 
-		$this->schedule_health_batch( $last_id );
+		if ( count( $items ) >= 50 ) {
+			$this->schedule_health_batch( $last_id );
+		}
 	}
 
 	/**

@@ -14,6 +14,8 @@ use Citeoryx\Infrastructure\Cache\RestResponseCache;
  */
 class ScanRunRepository {
 
+	public const STALE_RUN_TIMEOUT = 1800;
+
 	/**
 	 * Table name.
 	 *
@@ -77,15 +79,79 @@ class ScanRunRepository {
 	}
 
 	/**
-	 * Find an existing queued or running scan.
+	 * Find an existing queued or running scan, auto-failing stale zombie runs.
 	 *
+	 * @param int $stale_seconds Seconds without batch progress before marking failed.
 	 * @return ScanRun|null
 	 */
-	public function find_running(): ?ScanRun {
+	public function find_running( int $stale_seconds = self::STALE_RUN_TIMEOUT ): ?ScanRun {
 		global $wpdb;
 
 		$row = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM %i WHERE status IN ('queued', 'running') ORDER BY id DESC LIMIT 1", $this->table() ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
-		return $row ? ScanRun::from_row( $row ) : null;
+		if ( ! $row ) {
+			return null;
+		}
+
+		$run = ScanRun::from_row( $row );
+		if ( $stale_seconds > 0 && $this->is_stale_run( $run, $stale_seconds ) ) {
+			$this->mark_failed(
+				(int) $run->id,
+				__( '扫描任务长时间无进展，已自动标记为失败以便重新发起扫描。', 'citeoryx' )
+			);
+			return null;
+		}
+
+		return $run;
+	}
+
+	/**
+	 * Check whether an active scan run has gone without progress past the stale threshold.
+	 *
+	 * @param ScanRun $run           Active scan run.
+	 * @param int     $stale_seconds Stale threshold in seconds.
+	 * @return bool
+	 */
+	private function is_stale_run( ScanRun $run, int $stale_seconds ): bool {
+		$last_activity = ! empty( $run->config['last_activity_at'] ) && is_string( $run->config['last_activity_at'] )
+			? $run->config['last_activity_at']
+			: (string) ( $run->started_at ?? '' );
+
+		if ( '' === $last_activity ) {
+			return false;
+		}
+
+		$activity_time = date_create_immutable( $last_activity, wp_timezone() );
+		if ( ! $activity_time ) {
+			return false;
+		}
+
+		return ( current_datetime()->getTimestamp() - $activity_time->getTimestamp() ) >= $stale_seconds;
+	}
+
+	/**
+	 * Mark a queued or running scan as cancelled.
+	 *
+	 * @param int $id Run ID.
+	 * @return bool True when the run transitioned to cancelled.
+	 */
+	public function mark_cancelled( int $id ): bool {
+		global $wpdb;
+
+		$updated = $wpdb->query( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+			$wpdb->prepare(
+				"UPDATE %i SET status = 'cancelled', finished_at = %s WHERE id = %d AND status IN ('queued', 'running')",
+				$this->table(),
+				current_time( 'mysql' ),
+				$id
+			)
+		);
+
+		if ( is_int( $updated ) && $updated > 0 ) {
+			RestResponseCache::invalidate();
+			return true;
+		}
+
+		return false;
 	}
 
 	/**

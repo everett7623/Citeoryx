@@ -51,7 +51,7 @@ class KeyStore {
 		} catch ( \Throwable $exception ) {
 			return false;
 		}
-		return update_option( 'citeoryx_key_' . $name, $encrypted, true );
+		return update_option( 'citeoryx_key_' . $name, $encrypted, false );
 	}
 
 	/**
@@ -79,11 +79,12 @@ class KeyStore {
 		}
 
 		if ( function_exists( 'openssl_encrypt' ) ) {
-			$iv         = random_bytes( openssl_cipher_iv_length( 'aes-256-cbc' ) );
-			$ciphertext = openssl_encrypt( $value, 'aes-256-cbc', $key, OPENSSL_RAW_DATA, $iv );
-			if ( false !== $ciphertext ) {
+			$iv         = random_bytes( 12 );
+			$tag        = '';
+			$ciphertext = openssl_encrypt( $value, 'aes-256-gcm', $key, OPENSSL_RAW_DATA, $iv, $tag, '', 16 );
+			if ( false !== $ciphertext && 16 === strlen( $tag ) ) {
 				// phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode -- Encodes binary ciphertext for storage.
-				return 'openssl:' . base64_encode( $iv . $ciphertext );
+				return 'openssl-gcm:' . base64_encode( $iv . $tag . $ciphertext );
 			}
 		}
 
@@ -97,6 +98,21 @@ class KeyStore {
 	 * @return string|false
 	 */
 	private function decrypt( string $value ) {
+		if ( 0 === strpos( $value, 'openssl-gcm:' ) ) {
+			if ( ! function_exists( 'openssl_decrypt' ) ) {
+				return false;
+			}
+			// phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_decode -- Decodes stored ciphertext.
+			$decoded = base64_decode( substr( $value, 12 ), true );
+			if ( false === $decoded || strlen( $decoded ) <= 28 ) {
+				return false;
+			}
+			$iv         = substr( $decoded, 0, 12 );
+			$tag        = substr( $decoded, 12, 16 );
+			$ciphertext = substr( $decoded, 28 );
+			return openssl_decrypt( $ciphertext, 'aes-256-gcm', $this->encryption_key(), OPENSSL_RAW_DATA, $iv, $tag );
+		}
+
 		if ( 0 === strpos( $value, 'openssl:' ) ) {
 			if ( ! function_exists( 'openssl_decrypt' ) ) {
 				return false;

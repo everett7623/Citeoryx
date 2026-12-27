@@ -17,11 +17,10 @@ class HealthScorer {
 	/**
 	 * Calculate health score.
 	 *
-	 * @param ContentItem       $item Content item.
-	 * @param array<IssueInput> $issues Issues.
+	 * @param ContentItem  $item   Content item.
+	 * @param array<mixed> $issues Active issues for this item.
 	 * @return array{score: float, confidence: string, components: array<string, float>}
 	 */
-	// phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.FoundAfterLastUsed -- Kept for scorer interface compatibility.
 	public function score( ContentItem $item, array $issues = array() ): array {
 		$components = array(
 			'discoverability'    => 100,
@@ -33,48 +32,79 @@ class HealthScorer {
 			'link_integrity'     => 100,
 		);
 
-		$meta = $item->metadata;
+		$meta        = $item->metadata;
+		$issue_codes = $this->extract_issue_codes( $issues );
 
 		// Discoverability.
 		if ( isset( $meta['seo_robots']['index'] ) && false === $meta['seo_robots']['index'] ) {
 			$components['discoverability'] = 0;
+		} elseif ( in_array( 'CX_INDEX_CANONICAL_EXTERNAL', $issue_codes, true ) ) {
+			$components['discoverability'] -= 30;
+		}
+
+		// Search performance (only weighted when search data is present).
+		$has_search_metrics = isset( $meta['search_impressions_28d'] ) || isset( $meta['search_clicks_28d'] );
+		if ( $has_search_metrics ) {
+			$impressions = (float) ( $meta['search_impressions_28d'] ?? 0 );
+			$clicks      = (float) ( $meta['search_clicks_28d'] ?? 0 );
+			if ( $impressions <= 0 ) {
+				$components['search_performance'] = 40;
+			} elseif ( $clicks <= 0 ) {
+				$components['search_performance'] = 65;
+			}
 		}
 
 		// Freshness.
 		$modified = strtotime( $item->modified_at ?? '' );
-		if ( $modified && ( time() - $modified ) > YEAR_IN_SECONDS ) {
+		if ( $modified && ( time() - $modified ) > 2 * YEAR_IN_SECONDS ) {
+			$components['freshness'] -= 45;
+		} elseif ( $modified && ( time() - $modified ) > YEAR_IN_SECONDS ) {
 			$components['freshness'] -= 30;
 		}
 
 		// Intent & coverage.
-		$word_count = $meta['word_count'] ?? 0;
-		if ( $word_count < 300 ) {
-			$components['intent_coverage'] -= 40;
+		$word_count = (int) ( $meta['word_count'] ?? 0 );
+		if ( $word_count < 150 ) {
+			$components['intent_coverage'] -= 50;
+		} elseif ( $word_count < 300 ) {
+			$components['intent_coverage'] -= 35;
 		} elseif ( $word_count < 600 ) {
 			$components['intent_coverage'] -= 15;
 		}
 
 		// Answerability.
 		$headings = $meta['headings'] ?? array();
-		$h2_count = $headings[2] ?? 0;
+		$h2_count = (int) ( $headings[2] ?? 0 );
 		if ( $h2_count < 2 && $word_count > 300 ) {
 			$components['answerability'] -= 20;
+		}
+		if ( in_array( 'CX_CONTENT_TITLE_STRUCTURE', $issue_codes, true ) ) {
+			$components['answerability'] -= 15;
 		}
 
 		// Trust.
 		if ( empty( $meta['author_id'] ) ) {
 			$components['trust_evidence'] -= 20;
 		}
+		if ( in_array( 'CX_AEO_EVIDENCE_MISSING', $issue_codes, true ) ) {
+			$components['trust_evidence'] -= 15;
+		}
 
 		// Links.
-		$internal = $meta['internal_links'] ?? 0;
+		$internal = (int) ( $meta['internal_links'] ?? 0 );
 		if ( $internal < 1 && $word_count > 200 ) {
 			$components['link_integrity'] -= 30;
+		}
+		if ( in_array( 'CX_LINK_ORPHANED', $issue_codes, true ) ) {
+			$components['link_integrity'] -= 30;
+		}
+		if ( in_array( 'CX_LINK_BROKEN_EXTERNAL', $issue_codes, true ) ) {
+			$components['link_integrity'] -= 40;
 		}
 
 		$weights = array(
 			'discoverability'    => 0.20,
-			'search_performance' => 0.20,
+			'search_performance' => $has_search_metrics ? 0.20 : 0.0,
 			'freshness'          => 0.15,
 			'intent_coverage'    => 0.15,
 			'answerability'      => 0.15,
@@ -82,14 +112,23 @@ class HealthScorer {
 			'link_integrity'     => 0.05,
 		);
 
-		$score = 0;
+		$total_weight = array_sum( $weights );
+		$score        = 0.0;
 		foreach ( $components as $key => $value ) {
-			$score += max( 0, min( 100, $value ) ) * $weights[ $key ];
+			$weight = $total_weight > 0 ? $weights[ $key ] / $total_weight : 0.0;
+			$score += max( 0, min( 100, $value ) ) * $weight;
+		}
+
+		$confidence = 'medium';
+		if ( $has_search_metrics && $word_count >= 150 ) {
+			$confidence = 'high';
+		} elseif ( $word_count < 150 && ! $has_search_metrics ) {
+			$confidence = 'low';
 		}
 
 		return array(
 			'score'      => round( $score, 2 ),
-			'confidence' => 'medium',
+			'confidence' => $confidence,
 			'components' => array_map(
 				static function ( $v ) {
 					return max( 0, min( 100, $v ) );
@@ -97,5 +136,24 @@ class HealthScorer {
 				$components
 			),
 		);
+	}
+
+	/**
+	 * Extract issue code strings from issue objects or arrays.
+	 *
+	 * @param array<mixed> $issues Issue list.
+	 * @return array<int, string>
+	 */
+	private function extract_issue_codes( array $issues ): array {
+		$codes = array();
+		foreach ( $issues as $issue ) {
+			if ( is_object( $issue ) && isset( $issue->issue_code ) && is_string( $issue->issue_code ) ) {
+				$codes[] = $issue->issue_code;
+			} elseif ( is_array( $issue ) && isset( $issue['issue_code'] ) && is_string( $issue['issue_code'] ) ) {
+				$codes[] = $issue['issue_code'];
+			}
+		}
+
+		return array_values( array_unique( $codes ) );
 	}
 }

@@ -82,7 +82,7 @@ class GoogleOAuth {
 		}
 
 		$state = wp_generate_uuid4();
-		set_transient( self::TRANSIENT_STATE, $state, 300 );
+		set_transient( $this->state_transient_key(), $state, 300 );
 
 		return add_query_arg(
 			array(
@@ -106,10 +106,16 @@ class GoogleOAuth {
 	 * @return bool True on success.
 	 */
 	public function handle_callback( string $code, string $state ): bool {
-		$saved_state = get_transient( self::TRANSIENT_STATE );
-		delete_transient( self::TRANSIENT_STATE );
+		$state_key   = $this->state_transient_key();
+		$saved_state = get_transient( $state_key );
+		delete_transient( $state_key );
 
-		if ( ! $saved_state || ! hash_equals( $saved_state, $state ) ) {
+		if ( ! $saved_state && self::TRANSIENT_STATE !== $state_key ) {
+			$saved_state = get_transient( self::TRANSIENT_STATE );
+			delete_transient( self::TRANSIENT_STATE );
+		}
+
+		if ( ! is_string( $saved_state ) || '' === $saved_state || ! hash_equals( $saved_state, $state ) ) {
 			return false;
 		}
 
@@ -118,7 +124,7 @@ class GoogleOAuth {
 			return false;
 		}
 
-		$response = wp_remote_post(
+		$response = wp_safe_remote_post(
 			self::TOKEN_URL,
 			array(
 				'body'    => array(
@@ -171,7 +177,7 @@ class GoogleOAuth {
 		}
 
 		$client   = $this->get_client();
-		$response = wp_remote_post(
+		$response = wp_safe_remote_post(
 			self::TOKEN_URL,
 			array(
 				'body'    => array(
@@ -194,7 +200,10 @@ class GoogleOAuth {
 		}
 
 		$tokens['access_token'] = $body['access_token'];
-		$tokens['expires_at']   = time() + ( (int) ( $body['expires_in'] ?? 3600 ) );
+		if ( ! empty( $body['refresh_token'] ) && is_string( $body['refresh_token'] ) ) {
+			$tokens['refresh_token'] = $body['refresh_token'];
+		}
+		$tokens['expires_at'] = time() + ( (int) ( $body['expires_in'] ?? 3600 ) );
 		( new KeyStore() )->set( self::TOKEN_KEY, wp_json_encode( $tokens ) );
 
 		return true;
@@ -229,5 +238,15 @@ class GoogleOAuth {
 	 */
 	public function get_redirect_uri(): string {
 		return admin_url( 'admin.php?page=citeoryx-dashboard&action=' . self::REDIRECT_ACTION );
+	}
+
+	/**
+	 * Build a per-user transient key for OAuth state protection.
+	 *
+	 * @return string
+	 */
+	private function state_transient_key(): string {
+		$user_id = get_current_user_id();
+		return $user_id > 0 ? self::TRANSIENT_STATE . '_' . $user_id : self::TRANSIENT_STATE;
 	}
 }
