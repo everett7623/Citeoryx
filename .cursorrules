@@ -63,7 +63,8 @@ composer phpcompat # PHP 8.0+ 兼容性检查
 ```
 
 ## 重要文档
-- `ARCHITECTURE.md` - 详细架构设计
-- `API.md` - REST API 完整参考
-- `DATABASE.md` - 数据库表结构
+- `docs/ARCHITECTURE.md` - 详细架构设计
+- `docs/API.md` - REST API 完整参考
+- `docs/DATABASE.md` - 数据库表结构
+- `docs/dev-progress.md` - 开发进度清单
 - `CLAUDE.md` - Claude Code 开发指南

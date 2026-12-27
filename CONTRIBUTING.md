@@ -53,7 +53,7 @@ npm run build
 
 ## 测试
 
-详见 [TESTING.md](TESTING.md)。
+详见 [docs/TESTING.md](docs/TESTING.md)。
 
 ## 分支与发布
 

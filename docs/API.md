@@ -189,6 +189,7 @@ PATCH Body：
 |---|---|---|
 | POST | `/scans` | 创建扫描任务 |
 | GET | `/scans/{id}` | 查询进度 |
+| POST | `/scans/{id}/cancel` | 取消排队或进行中的扫描任务 |
 
 POST Body：
 

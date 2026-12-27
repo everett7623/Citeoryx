@@ -3,7 +3,14 @@ const path = require( 'node:path' );
 const { chromium } = require( '@playwright/test' );
 const { runWp } = require( './wp-env' );
 
-const authFile = path.join( __dirname, '.auth', 'admin.json' );
+const authFile = path.resolve(
+	__dirname,
+	'..',
+	'..',
+	'.cache',
+	'e2e-auth',
+	'admin.json'
+);
 
 module.exports = async ( config ) => {
 	runWp( [ 'plugin', 'activate', 'Citeoryx' ] );

@@ -8,6 +8,7 @@
 /playwright-report/
 /test-results/
 /.wp-env/
+/.cache/
 .phpunit.result.cache
 .env
 *.log

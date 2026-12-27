@@ -10,7 +10,7 @@ const failures = [];
 const pluginSource = read( 'citeoryx.php' );
 const readmeSource = read( 'readme.txt' );
 const changelogSource = read( 'CHANGELOG.md' );
-const progressSource = read( 'dev-progress.md' );
+const progressSource = read( 'docs/dev-progress.md' );
 const packageData = JSON.parse( read( 'package.json' ) );
 const packageLockData = JSON.parse( read( 'package-lock.json' ) );
 
@@ -68,7 +68,7 @@ for ( const [ label, version ] of Object.entries( versions ) ) {
 	}
 }
 
-const generatedPaths = [ 'coverage', 'output' ];
+const generatedPaths = [ 'coverage', 'output', '.cache' ];
 const trackedGeneratedFiles = execFileSync(
 	'git',
 	[ 'ls-files', '--', ...generatedPaths ],

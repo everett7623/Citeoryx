@@ -117,8 +117,7 @@ Real table names come from `src/Core/constants.php` (`CITEORYX_TABLE_*`): `cx_co
    `function_exists( 'as_enqueue_async_action' )` guard used by `Scheduler::schedule_*()`
 3. Process in bounded batches. Sizes differ by IO cost: scan 50, health recalc 50,
    link check 5, search metrics import 20
-4. Save progress cursor after each batch (`config_json.offset` for scans, immutable
-   `after_id` for health / links / metrics)
+4. Save progress cursor after each batch (immutable `after_id` for scans / health / links / metrics / change detection)
 
 ## SEO Plugin Compatibility
 
@@ -134,7 +133,7 @@ Adapters location: `src/Integrations/SeoPlugins/`
 - Unit tests: `tests/Unit/` (PHPUnit)
 - WordPress integration coverage: `tests/Unit/` (WordPress test suite + PHPUnit)
 - JS tests: `assets/src/admin/*.test.js` (Jest)
-- E2E tests: `e2e/` (Playwright)
+- E2E tests: `tests/e2e/` (Playwright)
 
 Run tests:
 ```bash
@@ -146,8 +145,9 @@ vendor/bin/phpunit tests/Unit/ContentRepositoryTest.php  # Single test
 
 ## Documentation
 
-- `ARCHITECTURE.md` - Detailed architecture and layers
-- `API.md` - Complete REST API reference
-- `DATABASE.md` - Database schema
-- `TESTING.md` - Testing setup guide
+- `docs/ARCHITECTURE.md` - Detailed architecture and layers
+- `docs/API.md` - Complete REST API reference
+- `docs/DATABASE.md` - Database schema
+- `docs/TESTING.md` - Testing setup guide
+- `docs/dev-progress.md` - Authoritative progress tracker
 - `CLAUDE.md` - Claude Code development guide

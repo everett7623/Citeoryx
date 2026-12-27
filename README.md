@@ -54,12 +54,13 @@ npm run start
 
 ## 文档
 
-- [产品设计与需求](Citeoryx-插件开发文档-v2.0-正式版.md)
-- [架构设计](ARCHITECTURE.md)
-- [REST API 参考](API.md)
-- [数据库设计](DATABASE.md)
+- [产品设计与需求](docs/Citeoryx-插件开发文档-v2.0-正式版.md)
+- [架构设计](docs/ARCHITECTURE.md)
+- [REST API 参考](docs/API.md)
+- [数据库设计](docs/DATABASE.md)
 - [贡献指南](CONTRIBUTING.md)
-- [测试指南](TESTING.md)
+- [测试指南](docs/TESTING.md)
+- [开发进度](docs/dev-progress.md)
 
 ## License
 

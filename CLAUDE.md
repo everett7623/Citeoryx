@@ -114,7 +114,7 @@ Router::register_routes()  →  Controller::register( $namespace )  →  BaseCon
 - **Action Scheduler 是可选依赖**。所有排队点都是 `function_exists( 'as_enqueue_async_action' )` 判断，不可用时回退 `wp_schedule_single_event( time() + 1, ... )`。新增任务照抄 `Scheduler` 里的 `schedule_*()` 私有方法结构。
 - 周期事件（hourly / daily / weekly）在 `src/Core/Activator.php` 注册，回调在 `Plugin::register_queue()` 绑定。
 - **批大小不统一**，按 IO 成本区分：全量/增量扫描 50、健康分重算 50、外链检查 5、搜索指标导入 20。改批大小前先算清楚单批的外部请求数。
-- 游标语义有两种：扫描用 `config_json.offset`，健康分/外链/指标用**不可变 ID 游标** `after_id`（避免边扫边写导致漏项）。
+- 游标语义：全量/增量扫描、健康分、外链、指标与变更检测均使用**不可变 ID 游标** `after_id`（避免边扫边写导致漏项）；扫描任务在 `config_json` 中同步维护 `last_activity_at`，超过 30 分钟无进展的僵死任务会被 `find_running()` 自动回收，也支持 `POST /scans/{id}/cancel` 手动取消。
 - 扫描进度持久化在 `cx_scan_runs`，状态 `queued` / `running` / `completed` / `failed` / `cancelled`；`enqueue_scan()` 发现已有 running 任务会直接返回它，防止并发全量扫描。完成时触发 `citeoryx_scan_completed`。
 - **AI 深度分析任务不落表**：`AiAnalysisTaskStore` 用 Transient 存 1 小时，并对 (content_id, user_id) 做活跃任务去重。
 
@@ -178,14 +178,14 @@ Citeoryx 与 Rank Math / Yoast / AIOSEO / SEOPress 共存的前提是**不往前
 
 ## 发布版本一致性
 
-`npm run check:project` 强制以下 8 处版本号完全一致，任一不符 CI 直接失败：`citeoryx.php` 插件头 `Version:`、`CITEORYX_VERSION` 常量、`readme.txt` 的 `Stable tag:`、`readme.txt` changelog 首个版本、`CHANGELOG.md` 首个 `## x.y.z`、`dev-progress.md` 的 `> 当前发布版本：x.y.z`、`package.json`、`package-lock.json`（根字段与 `packages[""]` 两处）。同时禁止把 `coverage/`、`output/` 下的生成物提交进 git。
+`npm run check:project` 强制以下 8 处版本号完全一致，任一不符 CI 直接失败：`citeoryx.php` 插件头 `Version:`、`CITEORYX_VERSION` 常量、`readme.txt` 的 `Stable tag:`、`readme.txt` changelog 首个版本、`CHANGELOG.md` 首个 `## x.y.z`、`docs/dev-progress.md` 的 `> 当前发布版本：x.y.z`、`package.json`、`package-lock.json`（根字段与 `packages[""]` 两处）。同时禁止把 `coverage/`、`output/`、`.cache/` 下的生成物提交进 git。
 
 ## 文档
 
-- `ARCHITECTURE.md` — 分层与核心流程
-- `API.md` — REST API 完整参考
-- `DATABASE.md` — 表结构
-- `TESTING.md` — 测试环境与覆盖清单
-- `dev-progress.md` — 已完成 / 进行中功能的权威清单
-- `references/case-*.md` — 线上问题复盘笔记（症状 / 原始证据 / 根因 / 修复 / 验证 / 教训）。排查同类问题前先翻这里；定位到新的结构性缺陷后按同样格式补一篇。
+- `docs/ARCHITECTURE.md` — 分层与核心流程
+- `docs/API.md` — REST API 完整参考
+- `docs/DATABASE.md` — 表结构
+- `docs/TESTING.md` — 测试环境与覆盖清单
+- `docs/dev-progress.md` — 已完成 / 进行中功能的权威清单
+- `docs/references/case-*.md` — 线上问题复盘笔记（症状 / 原始证据 / 根因 / 修复 / 验证 / 教训）。排查同类问题前先翻这里；定位到新的结构性缺陷后按同样格式补一篇。
 - `AI-GUIDELINES.md`、`.cursorrules`、`.github/copilot-instructions.md` — 其他 AI 助手的同源约定，命名规范表和表名已与本文件同步；改动架构结论时一并同步。

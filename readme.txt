@@ -2,9 +2,9 @@
 Contributors: everettlabs
 Tags: content-health, ai-discoverability, seo, content-inventory, gsc
 Requires at least: 6.6
-Tested up to: 6.8
+Tested up to: 7.0
 Requires PHP: 8.0
-Stable tag: 2.4.1
+Stable tag: 2.4.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -47,7 +47,27 @@ Citeoryx 与 Rank Math、Yoast、AIOSEO、SEOPress 等基础 SEO 插件兼容，
 
 不需要。安装后即可进行本地内容盘点和基础结构检查。Google Search Console、AI Provider 等集成为可选。
 
+== External services ==
+
+Citeoryx 所有外部集成默认关闭，仅在管理员主动配置并授权对应服务后才会发起外部请求：
+
+* **Google Search Console & Google OAuth**（`accounts.google.com`、`oauth2.googleapis.com`、`searchconsole.googleapis.com`、`www.googleapis.com`）：在管理员主动连接 Google 账号或定时同步搜索表现时发送 OAuth 凭据与站点 URL，用于拉取只读展示、点击、查询词、国家与设备统计。服务条款：https://policies.google.com/terms ；隐私政策：https://policies.google.com/privacy 。
+* **Bing Webmaster Tools**（`ssl.bing.com`）：在管理员配置 API Key 并验证连接或定时导入搜索数据时发送站点 URL 与 API Key，用于拉取只读搜索查询统计。服务条款：https://www.microsoft.com/servicesagreement ；隐私政策：https://privacy.microsoft.com/privacystatement 。
+* **OpenAI**（`api.openai.com`）：仅在管理员启用 OpenAI 并手动触发连接测试或单篇 AI 深度分析时发送所选文章的标题、URL、已知问题与正文摘要（前 2000 字符）。服务条款：https://openai.com/policies/terms-of-use ；隐私政策：https://openai.com/policies/privacy-policy 。
+* **Anthropic**（`api.anthropic.com`）：仅在管理员启用 Anthropic 并手动触发连接测试或单篇 AI 深度分析时发送上述文章摘要。服务条款：https://www.anthropic.com/legal/consumer-terms ；隐私政策：https://www.anthropic.com/legal/privacy 。
+* **DeepSeek**（`api.deepseek.com`）：仅在管理员启用 DeepSeek 并手动触发连接测试或单篇 AI 深度分析时发送上述文章摘要。服务条款：https://cdn.deepseek.com/policies/en-US/deepseek-terms-of-use.html ；隐私政策：https://cdn.deepseek.com/policies/en-US/deepseek-privacy-policy.html 。
+* **自定义 OpenAI / Anthropic 兼容 HTTPS 端点**：仅在管理员显式填写自定义 HTTPS API 地址并启用后向该地址发送测试或分析请求，相关隐私与合规由管理员所选服务商承担。
+
 == Changelog ==
+
+= 2.4.2 =
+* 修复中文/CJK 及中英混合文章字数统计为 0 导致薄内容误报与评分失真的问题，并支持 Gutenberg 与 HTML 混合标题解析。
+* 修正 WordPress 正文标题结构检测规则：检查正文重复 H1 与长文缺少 H2，不再对正常无正文 H1 的文章误报。
+* 修复首次扫描按文章 ID 顺序导致的内链 `target_content_id` 未回填与假孤立页问题，并改用不可变 ID 游标执行扫描批次。
+* 新增文章移入回收站与永久删除时的库存/问题/链接/指标联动清理，以及僵死扫描任务自动超时恢复与手动取消端点。
+* 实装健康分问题扣分与无搜索数据时动态权重归一化，完善 AI 准备度结构评分。
+* 修复插件停用未清理带参数 Cron/Action Scheduler 任务及遗漏 AI 队列 Hook 的问题，补齐卸载清理项，并将 KeyStore 密钥选项设为非 autoload 及升级 OpenSSL AES-256-GCM 认证加密。
+* 补齐 `readme.txt` 外部服务声明，更新测试兼容版本至 WordPress 7.0，并完成文档、E2E 与发布脚本目录整理。
 
 = 2.4.1 =
 * 修复文章 slug 修改导致的重复入库及批量变更超过 100 篇时漏扫。

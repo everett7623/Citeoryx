@@ -1,5 +1,25 @@
 # Changelog
 
+## 2.4.2 - 2026-12-27
+
+### Fixed
+- 修复 `BlockParser::word_count()` 使用 `str_word_count()` 导致中文/CJK 文章字数为 0、进而引发薄内容误报与评分失真的问题；同时支持 Gutenberg 与原始 HTML 块中的标题解析。
+- 修正 `IssueEngine` 标题结构规则：改为检测正文重复 H1 及长文缺失 H2，消除对标准 WordPress 文章（主题将文章标题渲染为 H1）的批量误报；优化器推荐标题同步调整为“优化标题层级结构”。
+- 修复扫描顺序导致的内链 `target_content_id` 缺失与假孤立页（`CX_LINK_ORPHANED`）问题，扫描到目标文章时自动回填既有内链关联。
+- 新增 `wp_trash_post` 与 `before_delete_post` 生命周期清理，文章移入回收站或删除时同步清理库存、问题、链接与指标记录。
+- 修复僵死扫描任务永久阻塞后续扫描的问题：`ScanRunRepository::find_running()` 自动超时回收 30 分钟无进展的任务，并新增 `POST /scans/{id}/cancel` 取消端点；扫描批次改用不可变 post ID 游标并记录单篇分析异常日志。
+- 修复 `Deactivator::deactivate()` 未清除带参数 WP-Cron/Action Scheduler 任务及遗漏 `citeoryx_run_ai_analysis` 的问题；`Activator::activate()` 重激活时不再覆写用户已设置的卸载偏好。
+- 补齐 `uninstall.php` 清理清单：新增 `citeoryx_ai_enabled`、`citeoryx_ai_timeout`、动态 AI 锁选项、动态 Transient、Revision postmeta 及直接卸载时的计划任务清理。
+- 修复 `KeyStore` 加密密钥选项被设为 `autoload = true` 的问题，并将 OpenSSL 回退路径升级为 AES-256-GCM 认证加密（保持对旧 CBC 密文的兼容解密）。
+- 修复 `GoogleOAuth` state Transient 未按用户隔离的问题，并改用 `wp_safe_remote_post` 且在刷新 Token 时保留轮换后的 `refresh_token`。
+- 修复 `App.js` 中 `hashchange` 监听 `useEffect` 缺少依赖数组导致的重复绑定，以及 `Scheduler::recalc_health_batch()` 尾批多调度一次空批次的问题。
+
+### Changed
+- 实装 `HealthScorer` 的问题扣分逻辑（断链、孤立页、外部 canonical、标题结构、证据缺失），在尚未导入搜索指标时自动归一化有效维度权重并输出动态置信度；补全 `AiReadinessScorer` 的 `structure_extract` 评分与动态置信度。
+- 将 `IssueEngine::resolve_missing()` 中的直接 `$wpdb` 写入迁入 `IssueRepository::resolve_missing()`，严格遵循 Repository 数据访问边界。
+- 整理项目目录结构：归拢技术文档与复盘案例至 `docs/` 与 `docs/references/`，迁移 Playwright E2E 至 `tests/e2e/`，将发布构建与校验脚本纳入受版本控制的 `bin/build-release.ps1` 与 `bin/verify-release.ps1`，并将测试缓存与诊断产物统一输出至 `.cache/`。
+- 补齐 `readme.txt` 外部服务声明，测试兼容版本更新为 WordPress 7.0。
+
 ## 2.4.1 - 2026-10-16
 
 ### Fixed

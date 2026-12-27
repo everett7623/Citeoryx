@@ -60,10 +60,10 @@ PHPUnit 跑在 WordPress 官方测试套件上，没先装测试环境时 `compo
 | 文档 | 用途 |
 |---|---|
 | `CLAUDE.md` | **唯一事实源**：架构、命令、边界约定 |
-| `ARCHITECTURE.md` | 分层设计与核心流程 |
-| `API.md` | REST API 完整参考 |
-| `DATABASE.md` | 数据库表结构 |
-| `TESTING.md` | 测试环境与覆盖清单 |
-| `dev-progress.md` | 功能进度的权威清单 |
-| `references/case-*.md` | 线上问题复盘笔记 |
+| `docs/ARCHITECTURE.md` | 分层设计与核心流程 |
+| `docs/API.md` | REST API 完整参考 |
+| `docs/DATABASE.md` | 数据库表结构 |
+| `docs/TESTING.md` | 测试环境与覆盖清单 |
+| `docs/dev-progress.md` | 功能进度的权威清单 |
+| `docs/references/case-*.md` | 线上问题复盘笔记 |
 | `.cursorrules` / `.github/copilot-instructions.md` | Cursor / Copilot 的工具专属精简版 |

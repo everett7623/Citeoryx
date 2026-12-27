@@ -50,7 +50,7 @@ const runWp = ( args ) => {
 			...args,
 		],
 		{
-			cwd: path.resolve( __dirname, '..' ),
+			cwd: path.resolve( __dirname, '..', '..' ),
 			stdio: 'inherit',
 		}
 	);
@@ -78,9 +78,9 @@ const prepareScanJourney = ( profile ) => {
 		getSiteProfileUpdateStatement( profile ),
 		'global $wpdb;',
 		'$table = $wpdb->prefix . CITEORYX_TABLE_SCAN_RUNS;',
-		"if ( function_exists( 'as_unschedule_all_actions' ) ) { as_unschedule_all_actions( 'citeoryx_run_scan', array(), 'citeoryx' ); }",
+		"if ( function_exists( 'as_unschedule_all_actions' ) ) { as_unschedule_all_actions( 'citeoryx_run_scan', null, 'citeoryx' ); }",
 		"$wpdb->query( $wpdb->prepare( \"UPDATE %i SET status = 'cancelled', finished_at = %s WHERE status IN ('queued', 'running')\", $table, current_time( 'mysql' ) ) );",
-		"wp_clear_scheduled_hook( 'citeoryx_run_scan' );",
+		"wp_unschedule_hook( 'citeoryx_run_scan' );",
 		'\\Citeoryx\\Infrastructure\\Cache\\RestResponseCache::invalidate();',
 	].join( ' ' );
 
