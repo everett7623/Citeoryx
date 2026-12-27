@@ -89,7 +89,7 @@ class OpenAiResponsesCompatibilityTest extends WP_UnitTestCase {
 			'text/html; charset=utf-8'
 		);
 
-		$result = ( new OpenAiCompatibleProvider( 'https://sub2.uukk.de', 'gpt-5.6-sol' ) )->test_connection();
+		$result = ( new OpenAiCompatibleProvider( 'https://example.com', 'gpt-5.6-sol' ) )->test_connection();
 
 		$this->assertFalse( $result['valid'] );
 		$this->assertStringContainsString( 'HTML', $result['message'] );
@@ -134,7 +134,7 @@ class OpenAiResponsesCompatibilityTest extends WP_UnitTestCase {
 	 * @return OpenAiResponsesProvider
 	 */
 	private function provider(): OpenAiResponsesProvider {
-		return new OpenAiResponsesProvider( 'https://sub2.uukk.de', 'gpt-5.6-sol' );
+		return new OpenAiResponsesProvider( 'https://example.com', 'gpt-5.6-sol' );
 	}
 
 	/**

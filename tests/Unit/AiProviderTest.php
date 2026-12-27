@@ -267,14 +267,14 @@ class AiProviderTest extends WP_UnitTestCase {
 		add_filter( 'pre_http_request', $filter, 10, 3 );
 
 		try {
-			$result = ( new OpenAiResponsesProvider( 'https://sub2.uukk.de/', 'gpt-5.6-sol' ) )->test_connection();
+			$result = ( new OpenAiResponsesProvider( 'https://example.com/', 'gpt-5.6-sol' ) )->test_connection();
 		} finally {
 			remove_filter( 'pre_http_request', $filter, 10 );
 		}
 
 		$request = json_decode( $requests[0]['args']['body'], true );
 		$this->assertTrue( $result['valid'] );
-		$this->assertSame( 'https://sub2.uukk.de/v1/responses', $requests[0]['url'] );
+		$this->assertSame( 'https://example.com/v1/responses', $requests[0]['url'] );
 		$this->assertSame( 'Bearer responses-test-key', $requests[0]['args']['headers']['Authorization'] );
 		$this->assertSame( 'gpt-5.6-sol', $request['model'] );
 		$this->assertSame( 'input_text', $request['input'][0]['content'][0]['type'] );
@@ -312,13 +312,13 @@ class AiProviderTest extends WP_UnitTestCase {
 		add_filter( 'pre_http_request', $filter, 10, 3 );
 
 		try {
-			$result = ( new OpenAiResponsesProvider( 'https://sub2.uukk.de/?route=responses', 'gpt-5.6-sol' ) )->test_connection();
+			$result = ( new OpenAiResponsesProvider( 'https://example.com/?route=responses', 'gpt-5.6-sol' ) )->test_connection();
 		} finally {
 			remove_filter( 'pre_http_request', $filter, 10 );
 		}
 
 		$this->assertTrue( $result['valid'] );
-		$this->assertSame( 'https://sub2.uukk.de/v1/responses?route=responses', $requested_url );
+		$this->assertSame( 'https://example.com/v1/responses?route=responses', $requested_url );
 	}
 
 	/**
