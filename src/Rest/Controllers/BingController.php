@@ -155,7 +155,7 @@ class BingController extends BaseController {
 	 * @return \WP_REST_Response
 	 */
 	public function get_status(): \WP_REST_Response {
-		$bing = new BingWebmasterTools();
+		$bing = $this->container->get( BingWebmasterTools::class );
 		return $this->success(
 			array(
 				'connected' => $bing->is_connected(),
@@ -172,7 +172,7 @@ class BingController extends BaseController {
 	 */
 	public function save_settings( WP_REST_Request $request ): \WP_REST_Response {
 
-		$api_key = sanitize_text_field( (string) $request->get_param( 'api_key' ) );
+		$api_key = trim( (string) $request->get_param( 'api_key' ) );
 		if ( '' === $api_key ) {
 			return $this->error( __( 'Bing Webmaster Tools API Key is required.', 'citeoryx' ), 400 );
 		}
@@ -229,15 +229,22 @@ class BingController extends BaseController {
 	 * @return \WP_REST_Response
 	 */
 	public function get_metrics( WP_REST_Request $request ): \WP_REST_Response {
-		$bing = new BingWebmasterTools();
+		$bing = $this->container->get( BingWebmasterTools::class );
 		if ( ! $bing->is_connected() ) {
 			return $this->error( __( 'Bing Webmaster Tools is not connected.', 'citeoryx' ), 400 );
 		}
 
 		$end   = $this->date_param( $request, 'end_date', '-3 days' );
 		$start = $this->date_param( $request, 'start_date', '-35 days' );
+		if ( null === $start || null === $end || $start > $end ) {
+			return $this->error( __( 'Invalid date range. Expected YYYY-MM-DD.', 'citeoryx' ), 400 );
+		}
 
 		$rows = $bing->get_metrics( $start, $end );
+		if ( $bing->get_last_error() ) {
+			return $this->error( (string) $bing->get_last_error(), 502 );
+		}
+
 		return $this->success(
 			array(
 				'start_date' => $start,
@@ -254,7 +261,7 @@ class BingController extends BaseController {
 	 * @return \WP_REST_Response
 	 */
 	public function get_queries_for_url( WP_REST_Request $request ): \WP_REST_Response {
-		$bing = new BingWebmasterTools();
+		$bing = $this->container->get( BingWebmasterTools::class );
 		if ( ! $bing->is_connected() ) {
 			return $this->error( __( 'Bing Webmaster Tools is not connected.', 'citeoryx' ), 400 );
 		}
@@ -262,8 +269,15 @@ class BingController extends BaseController {
 		$url   = (string) $request->get_param( 'url' );
 		$end   = $this->date_param( $request, 'end_date', '-3 days' );
 		$start = $this->date_param( $request, 'start_date', '-35 days' );
+		if ( null === $start || null === $end || $start > $end ) {
+			return $this->error( __( 'Invalid date range. Expected YYYY-MM-DD.', 'citeoryx' ), 400 );
+		}
 
 		$queries = $bing->get_queries_for_url( $url, $start, $end );
+		if ( $bing->get_last_error() ) {
+			return $this->error( (string) $bing->get_last_error(), 502 );
+		}
+
 		return $this->success(
 			array(
 				'url'     => $url,
@@ -278,24 +292,39 @@ class BingController extends BaseController {
 	 * @return \WP_REST_Response
 	 */
 	public function get_sites(): \WP_REST_Response {
-		$bing = new BingWebmasterTools();
+		$bing = $this->container->get( BingWebmasterTools::class );
 		if ( ! $bing->is_connected() ) {
 			return $this->error( __( 'Bing Webmaster Tools is not connected.', 'citeoryx' ), 400 );
 		}
 
-		return $this->success( array( 'sites' => $bing->list_sites() ) );
+		$sites = $bing->list_sites();
+		if ( $bing->get_last_error() ) {
+			return $this->error( (string) $bing->get_last_error(), 502 );
+		}
+
+		return $this->success( array( 'sites' => $sites ) );
 	}
 
 	/**
-	 * Resolve an optional date parameter with a relative UTC fallback.
+	 * Resolve and validate an optional date parameter with a relative UTC fallback.
 	 *
-	 * @param WP_REST_Request $request Request.
-	 * @param string          $name Parameter name.
+	 * @param WP_REST_Request $request  Request.
+	 * @param string          $name     Parameter name.
 	 * @param string          $fallback Relative date fallback.
-	 * @return string
+	 * @return string|null
 	 */
-	private function date_param( WP_REST_Request $request, string $name, string $fallback ): string {
+	private function date_param( WP_REST_Request $request, string $name, string $fallback ): ?string {
 		$value = $request->get_param( $name );
-		return is_string( $value ) && '' !== $value ? $value : gmdate( 'Y-m-d', strtotime( $fallback ) );
+		if ( null === $value || '' === $value ) {
+			return gmdate( 'Y-m-d', strtotime( $fallback ) );
+		}
+		if ( ! is_string( $value ) || ! preg_match( '/^(\d{4})-(\d{2})-(\d{2})$/', $value, $matches ) ) {
+			return null;
+		}
+		if ( ! checkdate( (int) $matches[2], (int) $matches[3], (int) $matches[1] ) ) {
+			return null;
+		}
+
+		return $value;
 	}
 }

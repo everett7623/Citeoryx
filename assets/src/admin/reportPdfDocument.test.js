@@ -21,12 +21,12 @@ describe( 'buildPdfFromJpegPages', () => {
 
 	it( 'rejects empty or invalid pages before download', () => {
 		expect( () => buildPdfFromJpegPages( [] ) ).toThrow(
-			'PDF requires at least one page.'
+			'PDF 至少需要一页内容。'
 		);
 		expect( () =>
 			buildPdfFromJpegPages( [
 				{ bytes: 'not-bytes', width: 10, height: 10 },
 			] )
-		).toThrow( 'PDF page image is invalid.' );
+		).toThrow( 'PDF 页面图像无效。' );
 	} );
 } );

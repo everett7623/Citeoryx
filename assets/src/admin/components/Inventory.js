@@ -2,6 +2,9 @@ import { useState, useEffect, useCallback, useRef } from '@wordpress/element';
 import { __ } from '@wordpress/i18n';
 import apiFetch from '@wordpress/api-fetch';
 import { getApiErrorMessage } from '../apiError';
+import { downloadCsv } from '../csvExport';
+import { safeHttpUrl } from '../safeUrl';
+import { contentStatusLabels, labelFromMap } from '../labels';
 import {
 	Card,
 	CardBody,
@@ -23,7 +26,6 @@ const Inventory = () => {
 	const [ loading, setLoading ] = useState( true );
 	const [ filters, setFilters ] = useState( {
 		status: '',
-		post_type: '',
 		search: '',
 	} );
 	const [ appliedSearch, setAppliedSearch ] = useState( '' );
@@ -40,9 +42,6 @@ const Inventory = () => {
 			query.set( 'per_page', '20' );
 			if ( filters.status ) {
 				query.set( 'status', filters.status );
-			}
-			if ( filters.post_type ) {
-				query.set( 'post_type', filters.post_type );
 			}
 			if ( appliedSearch ) {
 				query.set( 'search', appliedSearch );
@@ -72,7 +71,7 @@ const Inventory = () => {
 					}
 				} );
 		},
-		[ filters.status, filters.post_type, appliedSearch ]
+		[ filters.status, appliedSearch ]
 	);
 
 	useEffect( () => {
@@ -91,40 +90,27 @@ const Inventory = () => {
 
 	const exportCSV = () => {
 		const headers = [
-			'ID',
-			'URL',
-			'Post Type',
-			'Status',
-			'Health Score',
-			'AI Readiness Score',
-			'Modified At',
+			__( 'ID', 'citeoryx' ),
+			__( 'URL', 'citeoryx' ),
+			__( '类型', 'citeoryx' ),
+			__( '状态', 'citeoryx' ),
+			__( '健康分', 'citeoryx' ),
+			__( 'AI 准备度', 'citeoryx' ),
+			__( '更新于', 'citeoryx' ),
 		];
 		const rows = items.map( ( item ) => [
 			item.id,
 			item.canonical_url,
 			item.post_type,
-			item.status,
+			labelFromMap( contentStatusLabels, item.status ),
 			item.health_score ?? '',
 			item.ai_readiness_score ?? '',
-			item.modified_at,
+			item.modified_at ?? '',
 		] );
-		const csv = [ headers, ...rows ]
-			.map( ( row ) =>
-				row
-					.map(
-						( cell ) =>
-							`"${ String( cell ).replace( /"/g, '""' ) }"`
-					)
-					.join( ',' )
-			)
-			.join( '\n' );
-		const blob = new Blob( [ csv ], { type: 'text/csv;charset=utf-8;' } );
-		const url = URL.createObjectURL( blob );
-		const link = document.createElement( 'a' );
-		link.href = url;
-		link.download = `citeoryx-inventory-page-${ page }.csv`;
-		link.click();
-		URL.revokeObjectURL( url );
+		downloadCsv( `citeoryx-inventory-page-${ page }.csv`, [
+			headers,
+			...rows,
+		] );
 	};
 
 	return (
@@ -144,31 +130,31 @@ const Inventory = () => {
 							options={ [
 								{ label: __( '全部', 'citeoryx' ), value: '' },
 								{
-									label: __( 'Healthy', 'citeoryx' ),
+									label: contentStatusLabels.healthy,
 									value: 'healthy',
 								},
 								{
-									label: __( 'Decaying', 'citeoryx' ),
+									label: contentStatusLabels.decaying,
 									value: 'decaying',
 								},
 								{
-									label: __( 'Orphaned', 'citeoryx' ),
+									label: contentStatusLabels.orphaned,
 									value: 'orphaned',
 								},
 								{
-									label: __( 'Opportunity', 'citeoryx' ),
+									label: contentStatusLabels.opportunity,
 									value: 'opportunity',
 								},
 								{
-									label: __( 'Stale', 'citeoryx' ),
+									label: contentStatusLabels.stale,
 									value: 'stale',
 								},
 								{
-									label: __( 'Broken', 'citeoryx' ),
+									label: contentStatusLabels.broken,
 									value: 'broken',
 								},
 								{
-									label: __( 'Needs review', 'citeoryx' ),
+									label: contentStatusLabels.needs_review,
 									value: 'needs_review',
 								},
 							] }
@@ -208,9 +194,7 @@ const Inventory = () => {
 							icon={ postList }
 							label={ __( '暂无内容资产', 'citeoryx' ) }
 							instructions={
-								appliedSearch ||
-								filters.status ||
-								filters.post_type
+								appliedSearch || filters.status
 									? __(
 											'没有找到匹配的内容，请尝试调整筛选条件。',
 											'citeoryx'
@@ -236,26 +220,43 @@ const Inventory = () => {
 								</tr>
 							</thead>
 							<tbody>
-								{ items.map( ( item ) => (
-									<tr key={ item.id }>
-										<td>
-											<a
-												href={ item.canonical_url }
-												target="_blank"
-												rel="noopener noreferrer"
-											>
-												{ item.canonical_url }
-											</a>
-										</td>
-										<td>{ item.post_type }</td>
-										<td>{ item.status }</td>
-										<td>{ item.health_score ?? '-' }</td>
-										<td>
-											{ item.ai_readiness_score ?? '-' }
-										</td>
-										<td>{ item.modified_at }</td>
-									</tr>
-								) ) }
+								{ items.map( ( item ) => {
+									const safeUrl = safeHttpUrl(
+										item.canonical_url
+									);
+									return (
+										<tr key={ item.id }>
+											<td>
+												{ safeUrl ? (
+													<a
+														href={ safeUrl }
+														target="_blank"
+														rel="noopener noreferrer"
+													>
+														{ item.canonical_url }
+													</a>
+												) : (
+													item.canonical_url
+												) }
+											</td>
+											<td>{ item.post_type }</td>
+											<td>
+												{ labelFromMap(
+													contentStatusLabels,
+													item.status
+												) }
+											</td>
+											<td>
+												{ item.health_score ?? '-' }
+											</td>
+											<td>
+												{ item.ai_readiness_score ??
+													'-' }
+											</td>
+											<td>{ item.modified_at }</td>
+										</tr>
+									);
+								} ) }
 							</tbody>
 						</table>
 					) }

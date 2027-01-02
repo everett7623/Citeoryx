@@ -1,4 +1,5 @@
 import { __ } from '@wordpress/i18n';
+import { buildCsv, downloadCsv } from './csvExport';
 
 export const formatReportScore = ( value ) =>
 	null === value || undefined === value ? '—' : `${ value }`;
@@ -8,12 +9,6 @@ const labelFor = ( value ) => value || __( '未知', 'citeoryx' );
 const sourceLabels = {
 	google_search_console: 'Google',
 	bing_webmaster_tools: 'Bing',
-};
-
-const csvCell = ( value ) => {
-	const text = String( value ?? '' );
-	const safeText = /^[=+\-@\t\r]/.test( text ) ? `'${ text }` : text;
-	return `"${ safeText.replace( /"/g, '""' ) }"`;
 };
 
 const dimensionRows = ( title, items = [] ) => [
@@ -76,19 +71,12 @@ export const buildReportCsv = ( data ) => {
 		...dimensionRows( __( '设备', 'citeoryx' ), dimensions.devices ),
 	];
 
-	return rows.map( ( row ) => row.map( csvCell ).join( ',' ) ).join( '\r\n' );
+	return buildCsv( rows );
 };
 
 export const exportReportCsv = ( data ) => {
-	const blob = new Blob( [ `\uFEFF${ buildReportCsv( data ) }` ], {
-		type: 'text/csv;charset=utf-8',
-	} );
-	const url = URL.createObjectURL( blob );
-	const link = document.createElement( 'a' );
-	link.href = url;
-	link.download = `citeoryx-report-${ new Date()
-		.toISOString()
-		.slice( 0, 10 ) }.csv`;
-	link.click();
-	URL.revokeObjectURL( url );
+	downloadCsv(
+		`citeoryx-report-${ new Date().toISOString().slice( 0, 10 ) }.csv`,
+		buildReportCsv( data )
+	);
 };

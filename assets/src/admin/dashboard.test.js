@@ -51,12 +51,14 @@ describe( 'Dashboard scan polling', () => {
 	} );
 
 	beforeEach( () => {
+		window.citeoryxAdmin = { user: { canScan: true } };
 		container = document.createElement( 'div' );
 		root = createRoot( container );
 	} );
 
 	afterEach( () => {
 		act( () => root.unmount() );
+		delete window.citeoryxAdmin;
 		jest.clearAllMocks();
 	} );
 
@@ -120,5 +122,37 @@ describe( 'Dashboard scan polling', () => {
 		expect( container.textContent ).toContain(
 			'Deterministic scan failure'
 		);
+	} );
+
+	it( 'hides scan actions and skips scan polling when user lacks canScan', async () => {
+		window.citeoryxAdmin = { user: { canScan: false } };
+		apiFetch.mockImplementation( ( options ) => {
+			if ( options.path === 'citeoryx/v1/dashboard' ) {
+				return Promise.resolve( {
+					data: dashboardData( [
+						{
+							id: 9,
+							status: 'running',
+							processed_items: 2,
+							total_items: 5,
+						},
+					] ),
+				} );
+			}
+			return Promise.reject(
+				new Error( `Unexpected path: ${ options.path }` )
+			);
+		} );
+
+		await act( async () => {
+			root.render( <Dashboard /> );
+		} );
+
+		const buttons = Array.from(
+			container.querySelectorAll( 'button' )
+		).map( ( button ) => button.textContent );
+		expect( buttons ).not.toContain( '运行增量扫描' );
+		expect( buttons ).not.toContain( '开始扫描' );
+		expect( apiFetch ).toHaveBeenCalledTimes( 1 );
 	} );
 } );

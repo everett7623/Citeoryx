@@ -8,6 +8,7 @@
 namespace Citeoryx\Rest\Controllers;
 
 use Citeoryx\Core\Capabilities;
+use Citeoryx\Domain\Content\ContentRepository;
 use Citeoryx\Domain\Issue\IssueRepository;
 use WP_REST_Request;
 
@@ -73,7 +74,12 @@ class IssuesController extends BaseController {
 			return true;
 		}
 
-		return $issue->content_id && $this->can_access_content_id( $issue->content_id );
+		if ( ! $issue->content_id ) {
+			return false;
+		}
+
+		$item = $this->container->get( ContentRepository::class )->find( (int) $issue->content_id );
+		return null !== $item && $this->can_access_content( $item );
 	}
 
 	/**
@@ -103,7 +109,7 @@ class IssuesController extends BaseController {
 
 		$page_param     = $request->get_param( 'page' );
 		$per_page_param = $request->get_param( 'per_page' );
-		$page           = is_scalar( $page_param ) ? max( 1, (int) $page_param ) : 1;
+		$page           = is_scalar( $page_param ) ? min( 100000, max( 1, (int) $page_param ) ) : 1;
 		$per_page       = is_scalar( $per_page_param ) ? min( 100, max( 1, (int) $per_page_param ) ) : 20;
 
 		$result = $repo->list( $filters, $page, $per_page );
@@ -160,6 +166,12 @@ class IssuesController extends BaseController {
 			} else {
 				return $this->error( __( '负责人格式无效。', 'citeoryx' ), 400 );
 			}
+
+			$author_scope = $this->content_author_scope();
+			if ( null !== $author_scope && $assigned_user_id > 0 && $assigned_user_id !== $author_scope ) {
+				return $this->error( __( '无权将问题指派给其他用户。', 'citeoryx' ), 403 );
+			}
+
 			if ( $assigned_user_id && ! get_userdata( $assigned_user_id ) ) {
 				return $this->error( __( '负责人不存在。', 'citeoryx' ), 400 );
 			}
@@ -168,14 +180,52 @@ class IssuesController extends BaseController {
 			}
 		}
 		if ( array_key_exists( 'ignored_until', $params ) ) {
-			if ( null !== $params['ignored_until'] && ! is_scalar( $params['ignored_until'] ) ) {
+			if ( null === $params['ignored_until'] || '' === $params['ignored_until'] ) {
+				$issue->ignored_until = null;
+			} elseif ( ! is_scalar( $params['ignored_until'] ) ) {
 				return $this->error( __( '忽略期限格式无效。', 'citeoryx' ), 400 );
+			} else {
+				$normalized_until = $this->normalize_ignored_until( sanitize_text_field( (string) $params['ignored_until'] ) );
+				if ( null === $normalized_until ) {
+					return $this->error( __( '忽略期限必须是有效的日期时间（YYYY-MM-DD 或 YYYY-MM-DD HH:MM:SS）。', 'citeoryx' ), 400 );
+				}
+				$issue->ignored_until = $normalized_until;
 			}
-			$issue->ignored_until = null === $params['ignored_until'] ? null : sanitize_text_field( (string) $params['ignored_until'] );
 		}
 
-		$repo->save( $issue );
+		if ( ! $repo->save( $issue ) ) {
+			return $this->error( __( '问题更新保存失败。', 'citeoryx' ), 500 );
+		}
 
 		return $this->success( $issue->to_array() );
+	}
+
+	/**
+	 * Validate and normalize an ignored_until date/time into MySQL DATETIME format.
+	 *
+	 * @param string $value Raw date/time string.
+	 * @return string|null
+	 */
+	private function normalize_ignored_until( string $value ): ?string {
+		$value = trim( $value );
+		if ( preg_match( '/^(\d{4})-(\d{2})-(\d{2})$/', $value, $matches ) ) {
+			if ( ! checkdate( (int) $matches[2], (int) $matches[3], (int) $matches[1] ) ) {
+				return null;
+			}
+			return $value . ' 23:59:59';
+		}
+
+		if ( preg_match( '/^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2}):(\d{2})$/', $value, $matches ) ) {
+			if ( ! checkdate( (int) $matches[2], (int) $matches[3], (int) $matches[1] ) ) {
+				return null;
+			}
+			if ( (int) $matches[4] > 23 || (int) $matches[5] > 59 || (int) $matches[6] > 59 ) {
+				return null;
+			}
+			return $value;
+		}
+
+		$parsed = date_create_immutable( $value, wp_timezone() );
+		return false !== $parsed ? $parsed->setTimezone( wp_timezone() )->format( 'Y-m-d H:i:s' ) : null;
 	}
 }

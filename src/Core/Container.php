@@ -134,7 +134,8 @@ class Container {
 					$this->get( LinkRepository::class ),
 					$this->get( HealthScorer::class ),
 					$this->get( AiReadinessScorer::class ),
-					$this->get( ContentStatusClassifier::class )
+					$this->get( ContentStatusClassifier::class ),
+					$this->get( MetricsRepository::class )
 				);
 			case HealthScorer::class:
 				return new HealthScorer();
@@ -155,7 +156,8 @@ class Container {
 					$this->get( HealthScorer::class ),
 					$this->get( AiReadinessScorer::class ),
 					$this->get( InternalLinkSuggester::class ),
-					$this->get( RevisionPerformanceMonitor::class )
+					$this->get( RevisionPerformanceMonitor::class ),
+					$this->get( MetricsRepository::class )
 				);
 			case InternalLinkSuggester::class:
 				return new InternalLinkSuggester(

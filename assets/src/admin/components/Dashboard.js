@@ -1,7 +1,8 @@
-import { useState, useEffect } from '@wordpress/element';
+import { useState, useEffect, useCallback, useRef } from '@wordpress/element';
 import { __ } from '@wordpress/i18n';
 import apiFetch from '@wordpress/api-fetch';
 import { getApiErrorMessage } from '../apiError';
+import { contentStatusLabels, labelFromMap } from '../labels';
 import {
 	Card,
 	CardBody,
@@ -14,44 +15,81 @@ import {
 import { postList } from '@wordpress/icons';
 
 const Dashboard = () => {
+	const canScan = window.citeoryxAdmin?.user
+		? Boolean( window.citeoryxAdmin.user.canScan )
+		: true;
 	const [ data, setData ] = useState( null );
 	const [ loading, setLoading ] = useState( true );
+	const [ startingScan, setStartingScan ] = useState( false );
 	const [ error, setError ] = useState( null );
 	const [ scanId, setScanId ] = useState( null );
 	const [ scanRun, setScanRun ] = useState( null );
+	const requestIdRef = useRef( 0 );
+	const mountedRef = useRef( true );
 
-	const fetchDashboard = ( options = {} ) => {
-		const preserveError = Boolean( options.preserveError );
-		setLoading( true );
-		apiFetch( { path: 'citeoryx/v1/dashboard' } )
-			.then( ( response ) => {
-				setData( response.data );
-				if ( ! preserveError ) {
-					setError( null );
-				}
-				const activeScan = ( response.data.recent_scans || [] ).find(
-					( scan ) => [ 'queued', 'running' ].includes( scan.status )
-				);
-				setScanId( activeScan?.id || null );
-				setScanRun( activeScan || null );
-			} )
-			.catch( ( err ) =>
-				setError(
-					getApiErrorMessage(
-						err,
-						__( 'Failed to load dashboard.', 'citeoryx' )
-					)
-				)
-			)
-			.finally( () => setLoading( false ) );
-	};
+	useEffect( () => {
+		mountedRef.current = true;
+		return () => {
+			mountedRef.current = false;
+		};
+	}, [] );
+
+	const fetchDashboard = useCallback(
+		( options = {} ) => {
+			const preserveError = Boolean( options?.preserveError );
+			const requestId = ++requestIdRef.current;
+			setLoading( true );
+			return apiFetch( { path: 'citeoryx/v1/dashboard' } )
+				.then( ( response ) => {
+					if (
+						! mountedRef.current ||
+						requestId !== requestIdRef.current
+					) {
+						return;
+					}
+					setData( response.data );
+					if ( ! preserveError ) {
+						setError( null );
+					}
+					const activeScan = (
+						response.data.recent_scans || []
+					).find( ( scan ) =>
+						[ 'queued', 'running' ].includes( scan.status )
+					);
+					setScanRun( activeScan || null );
+					setScanId( canScan ? activeScan?.id || null : null );
+				} )
+				.catch( ( err ) => {
+					if (
+						mountedRef.current &&
+						requestId === requestIdRef.current
+					) {
+						setError(
+							getApiErrorMessage(
+								err,
+								__( '无法加载总览数据。', 'citeoryx' )
+							)
+						);
+					}
+				} )
+				.finally( () => {
+					if (
+						mountedRef.current &&
+						requestId === requestIdRef.current
+					) {
+						setLoading( false );
+					}
+				} );
+		},
+		[ canScan ]
+	);
 
 	useEffect( () => {
 		fetchDashboard();
-	}, [] );
+	}, [ fetchDashboard ] );
 
 	useEffect( () => {
-		if ( ! scanId ) {
+		if ( ! canScan || ! scanId ) {
 			return undefined;
 		}
 
@@ -60,7 +98,7 @@ const Dashboard = () => {
 		const poll = () => {
 			apiFetch( { path: `citeoryx/v1/scans/${ scanId }` } )
 				.then( ( response ) => {
-					if ( cancelled ) {
+					if ( cancelled || ! mountedRef.current ) {
 						return;
 					}
 					const run = response.data;
@@ -72,7 +110,7 @@ const Dashboard = () => {
 					) {
 						setScanId( null );
 						setScanRun( null );
-						setLoading( false );
+						setStartingScan( false );
 						if ( 'failed' === run.status ) {
 							setError(
 								run.error_log || __( '扫描失败。', 'citeoryx' )
@@ -86,7 +124,7 @@ const Dashboard = () => {
 					timer = setTimeout( poll, 3000 );
 				} )
 				.catch( ( err ) => {
-					if ( ! cancelled ) {
+					if ( ! cancelled && mountedRef.current ) {
 						setError(
 							getApiErrorMessage(
 								err,
@@ -95,7 +133,7 @@ const Dashboard = () => {
 						);
 						setScanId( null );
 						setScanRun( null );
-						setLoading( false );
+						setStartingScan( false );
 					}
 				} );
 		};
@@ -107,27 +145,45 @@ const Dashboard = () => {
 				clearTimeout( timer );
 			}
 		};
-	}, [ scanId ] );
+	}, [ canScan, scanId, fetchDashboard ] );
 
 	const runScan = () => {
-		setLoading( true );
+		if ( ! canScan || startingScan || scanId ) {
+			return;
+		}
+		setStartingScan( true );
 		apiFetch( {
 			path: 'citeoryx/v1/scans',
 			method: 'POST',
 			data: { scan_type: 'incremental' },
 		} )
 			.then( ( response ) => {
+				if ( ! mountedRef.current ) {
+					return;
+				}
 				setError( null );
 				setScanId( response.data.id );
 				setScanRun( response.data );
 			} )
 			.catch( ( err ) => {
+				if ( ! mountedRef.current ) {
+					return;
+				}
 				setError(
-					getApiErrorMessage( err, __( 'Scan failed.', 'citeoryx' ) )
+					getApiErrorMessage(
+						err,
+						__( '扫描启动失败。', 'citeoryx' )
+					)
 				);
-				setLoading( false );
+			} )
+			.finally( () => {
+				if ( mountedRef.current ) {
+					setStartingScan( false );
+				}
 			} );
 	};
+
+	const scanBusy = Boolean( startingScan || scanId );
 
 	if ( loading && ! data ) {
 		return <Spinner />;
@@ -157,15 +213,17 @@ const Dashboard = () => {
 						'citeoryx'
 					) }
 				>
-					<Button
-						variant="primary"
-						onClick={ runScan }
-						disabled={ Boolean( loading || scanId ) }
-					>
-						{ loading || scanId
-							? __( '扫描中…', 'citeoryx' )
-							: __( '开始扫描', 'citeoryx' ) }
-					</Button>
+					{ canScan && (
+						<Button
+							variant="primary"
+							onClick={ runScan }
+							disabled={ Boolean( loading || scanBusy ) }
+						>
+							{ scanBusy
+								? __( '扫描中…', 'citeoryx' )
+								: __( '开始扫描', 'citeoryx' ) }
+						</Button>
+					) }
 				</Placeholder>
 			</div>
 		);
@@ -185,18 +243,20 @@ const Dashboard = () => {
 				</Notice>
 			) }
 			<div className="citeoryx-dashboard__actions">
+				{ canScan && (
+					<Button
+						variant="primary"
+						onClick={ runScan }
+						disabled={ Boolean( loading || scanBusy ) }
+					>
+						{ scanBusy
+							? __( '扫描中…', 'citeoryx' )
+							: __( '运行增量扫描', 'citeoryx' ) }
+					</Button>
+				) }
 				<Button
-					variant="primary"
-					onClick={ runScan }
-					disabled={ Boolean( loading || scanId ) }
-				>
-					{ loading || scanId
-						? __( '扫描中…', 'citeoryx' )
-						: __( '运行增量扫描', 'citeoryx' ) }
-				</Button>
-				<Button
-					onClick={ fetchDashboard }
-					disabled={ Boolean( loading || scanId ) }
+					onClick={ () => fetchDashboard() }
+					disabled={ Boolean( loading || scanBusy ) }
 				>
 					{ __( '刷新', 'citeoryx' ) }
 				</Button>
@@ -227,7 +287,10 @@ const Dashboard = () => {
 												{ count }
 											</span>
 											<span className="citeoryx-stat__label">
-												{ status }
+												{ labelFromMap(
+													contentStatusLabels,
+													status
+												) }
 											</span>
 										</div>
 									)

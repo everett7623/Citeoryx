@@ -52,9 +52,8 @@ class SearchConsoleController extends BaseController {
 							'sanitize_callback' => 'sanitize_text_field',
 						),
 						'client_secret' => array(
-							'required'          => true,
-							'type'              => 'string',
-							'sanitize_callback' => 'sanitize_text_field',
+							'required' => true,
+							'type'     => 'string',
 						),
 					),
 				),
@@ -162,12 +161,13 @@ class SearchConsoleController extends BaseController {
 	 * @return \WP_REST_Response
 	 */
 	public function get_status(): \WP_REST_Response {
-		$oauth             = new GoogleOAuth();
+		$oauth             = $this->container->get( GoogleOAuth::class );
 		$client            = $oauth->get_client();
-		$connection_result = get_transient( 'citeoryx_gsc_connection_result' );
+		$result_key        = GoogleOAuth::connection_result_transient_key();
+		$connection_result = get_transient( $result_key );
 
 		if ( $connection_result ) {
-			delete_transient( 'citeoryx_gsc_connection_result' );
+			delete_transient( $result_key );
 		}
 
 		return $this->success(
@@ -189,11 +189,16 @@ class SearchConsoleController extends BaseController {
 	 * @return \WP_REST_Response
 	 */
 	public function save_client( WP_REST_Request $request ): \WP_REST_Response {
-		$oauth = new GoogleOAuth();
-		$oauth->save_client(
-			(string) $request->get_param( 'client_id' ),
-			(string) $request->get_param( 'client_secret' )
-		);
+		$client_id     = sanitize_text_field( (string) $request->get_param( 'client_id' ) );
+		$client_secret = trim( (string) $request->get_param( 'client_secret' ) );
+		if ( '' === $client_id || '' === $client_secret ) {
+			return $this->error( __( 'Google OAuth Client ID and Client Secret are required.', 'citeoryx' ), 400 );
+		}
+
+		$oauth = $this->container->get( GoogleOAuth::class );
+		if ( ! $oauth->save_client( $client_id, $client_secret ) ) {
+			return $this->error( __( 'Unable to store Google OAuth credentials securely.', 'citeoryx' ), 500 );
+		}
 		$this->container->get( SearchIntegrationHealth::class )->clear( 'google_search_console' );
 
 		return $this->success(
@@ -210,7 +215,7 @@ class SearchConsoleController extends BaseController {
 	 * @return \WP_REST_Response
 	 */
 	public function disconnect(): \WP_REST_Response {
-		$oauth = new GoogleOAuth();
+		$oauth = $this->container->get( GoogleOAuth::class );
 		$oauth->disconnect();
 		$this->container->get( SearchIntegrationHealth::class )->clear( 'google_search_console' );
 		return $this->success( array( 'disconnected' => true ) );
@@ -246,15 +251,22 @@ class SearchConsoleController extends BaseController {
 	 * @return \WP_REST_Response
 	 */
 	public function get_metrics( WP_REST_Request $request ): \WP_REST_Response {
-		$gsc = new GoogleSearchConsole( new GoogleOAuth() );
+		$gsc = $this->container->get( GoogleSearchConsole::class );
 		if ( ! $gsc->is_connected() ) {
 			return $this->error( __( 'Google Search Console is not connected.', 'citeoryx' ), 400 );
 		}
 
-		$end   = $request->get_param( 'end_date' ) ?: gmdate( 'Y-m-d', strtotime( '-3 days' ) );
-		$start = $request->get_param( 'start_date' ) ?: gmdate( 'Y-m-d', strtotime( '-35 days' ) );
+		$end   = $this->resolve_date_param( $request, 'end_date', '-3 days' );
+		$start = $this->resolve_date_param( $request, 'start_date', '-35 days' );
+		if ( null === $start || null === $end || $start > $end ) {
+			return $this->error( __( 'Invalid date range. Expected YYYY-MM-DD.', 'citeoryx' ), 400 );
+		}
 
 		$rows = $gsc->get_metrics( $start, $end );
+		if ( $gsc->get_last_error() ) {
+			return $this->error( (string) $gsc->get_last_error(), 502 );
+		}
+
 		return $this->success(
 			array(
 				'start_date' => $start,
@@ -271,16 +283,23 @@ class SearchConsoleController extends BaseController {
 	 * @return \WP_REST_Response
 	 */
 	public function get_queries_for_url( WP_REST_Request $request ): \WP_REST_Response {
-		$gsc = new GoogleSearchConsole( new GoogleOAuth() );
+		$gsc = $this->container->get( GoogleSearchConsole::class );
 		if ( ! $gsc->is_connected() ) {
 			return $this->error( __( 'Google Search Console is not connected.', 'citeoryx' ), 400 );
 		}
 
 		$url   = (string) $request->get_param( 'url' );
-		$end   = $request->get_param( 'end_date' ) ?: gmdate( 'Y-m-d', strtotime( '-3 days' ) );
-		$start = $request->get_param( 'start_date' ) ?: gmdate( 'Y-m-d', strtotime( '-35 days' ) );
+		$end   = $this->resolve_date_param( $request, 'end_date', '-3 days' );
+		$start = $this->resolve_date_param( $request, 'start_date', '-35 days' );
+		if ( null === $start || null === $end || $start > $end ) {
+			return $this->error( __( 'Invalid date range. Expected YYYY-MM-DD.', 'citeoryx' ), 400 );
+		}
 
 		$queries = $gsc->get_queries_for_url( $url, $start, $end );
+		if ( $gsc->get_last_error() ) {
+			return $this->error( (string) $gsc->get_last_error(), 502 );
+		}
+
 		return $this->success(
 			array(
 				'url'     => $url,
@@ -295,11 +314,39 @@ class SearchConsoleController extends BaseController {
 	 * @return \WP_REST_Response
 	 */
 	public function get_sites(): \WP_REST_Response {
-		$gsc = new GoogleSearchConsole( new GoogleOAuth() );
+		$gsc = $this->container->get( GoogleSearchConsole::class );
 		if ( ! $gsc->is_connected() ) {
 			return $this->error( __( 'Google Search Console is not connected.', 'citeoryx' ), 400 );
 		}
 
-		return $this->success( array( 'sites' => $gsc->list_sites() ) );
+		$sites = $gsc->list_sites();
+		if ( $gsc->get_last_error() ) {
+			return $this->error( (string) $gsc->get_last_error(), 502 );
+		}
+
+		return $this->success( array( 'sites' => $sites ) );
+	}
+
+	/**
+	 * Resolve and validate an optional YYYY-MM-DD date parameter.
+	 *
+	 * @param WP_REST_Request $request  Request.
+	 * @param string          $name     Parameter name.
+	 * @param string          $fallback Relative UTC fallback.
+	 * @return string|null
+	 */
+	private function resolve_date_param( WP_REST_Request $request, string $name, string $fallback ): ?string {
+		$value = $request->get_param( $name );
+		if ( null === $value || '' === $value ) {
+			return gmdate( 'Y-m-d', strtotime( $fallback ) );
+		}
+		if ( ! is_string( $value ) || ! preg_match( '/^(\d{4})-(\d{2})-(\d{2})$/', $value, $matches ) ) {
+			return null;
+		}
+		if ( ! checkdate( (int) $matches[2], (int) $matches[3], (int) $matches[1] ) ) {
+			return null;
+		}
+
+		return $value;
 	}
 }

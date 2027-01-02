@@ -12,6 +12,7 @@ use Citeoryx\Domain\Content\ContentRepository;
 use Citeoryx\Domain\Issue\Issue;
 use Citeoryx\Domain\Issue\IssueRepository;
 use Citeoryx\Domain\Link\LinkRepository;
+use Citeoryx\Domain\Metrics\MetricsRepository;
 
 /**
  * Creates and updates issues from content inventory.
@@ -24,6 +25,7 @@ class IssueEngine {
 	private HealthScorer $health_scorer;
 	private AiReadinessScorer $ai_scorer;
 	private ContentStatusClassifier $status_classifier;
+	private MetricsRepository $metrics_repo;
 
 	public function __construct(
 		IssueRepository $issue_repo,
@@ -31,7 +33,8 @@ class IssueEngine {
 		LinkRepository $link_repo,
 		HealthScorer $health_scorer,
 		AiReadinessScorer $ai_scorer,
-		ContentStatusClassifier $status_classifier
+		ContentStatusClassifier $status_classifier,
+		?MetricsRepository $metrics_repo = null
 	) {
 		$this->issue_repo        = $issue_repo;
 		$this->content_repo      = $content_repo;
@@ -39,6 +42,7 @@ class IssueEngine {
 		$this->health_scorer     = $health_scorer;
 		$this->ai_scorer         = $ai_scorer;
 		$this->status_classifier = $status_classifier;
+		$this->metrics_repo      = $metrics_repo ?? new MetricsRepository();
 	}
 
 	/**
@@ -66,14 +70,22 @@ class IssueEngine {
 		// Resolve issues no longer present.
 		$this->resolve_missing( $item, $issues );
 
-		// Recompute scores.
-		$health = $this->health_scorer->score( $item, $issues );
+		$active_issues  = array_values(
+			array_filter(
+				$saved,
+				static fn ( Issue $issue ): bool => 'ignored' !== $issue->status
+			)
+		);
+		$search_metrics = $item->id ? $this->metrics_repo->aggregate_recent_all_sources( (int) $item->id, 28 ) : null;
+
+		// Recompute scores using active (non-ignored) issues and recent search performance.
+		$health = $this->health_scorer->score( $item, $active_issues, $search_metrics );
 		$ai     = $this->ai_scorer->score( $item );
 
 		$item->health_score       = $health['score'];
 		$item->health_confidence  = $health['confidence'];
 		$item->ai_readiness_score = $ai['score'];
-		$item->status             = $this->status_classifier->classify( $issues, $health['score'] );
+		$item->status             = $this->status_classifier->classify( $active_issues, $health['score'] );
 		$this->content_repo->save( $item );
 
 		return $saved;
@@ -102,7 +114,11 @@ class IssueEngine {
 			);
 		}
 
-		if ( ! empty( $meta['seo_canonical'] ) && $meta['seo_canonical'] !== $item->canonical_url ) {
+		if (
+			! empty( $meta['seo_canonical'] ) &&
+			is_string( $meta['seo_canonical'] ) &&
+			$this->normalize_canonical_url( $meta['seo_canonical'] ) !== $this->normalize_canonical_url( $item->canonical_url )
+		) {
 			$issues[] = $this->issue(
 				'CX_INDEX_CANONICAL_EXTERNAL',
 				'discoverability',
@@ -129,9 +145,10 @@ class IssueEngine {
 	private function check_content( ContentItem $item ): array {
 		$issues   = array();
 		$meta     = $item->metadata;
-		$modified = strtotime( $item->modified_at ?? '' );
+		$modified = $this->parse_site_timestamp( $item->modified_at );
+		$now      = current_datetime()->getTimestamp();
 
-		if ( $modified && ( time() - $modified ) > 2 * YEAR_IN_SECONDS ) {
+		if ( null !== $modified && ( $now - $modified ) > 2 * YEAR_IN_SECONDS ) {
 			$issues[] = $this->issue(
 				'CX_CONTENT_STALE',
 				'content',
@@ -139,7 +156,7 @@ class IssueEngine {
 				'medium',
 				__( 'Content has not been updated in over 2 years.', 'citeoryx' ),
 				__( 'Review the page for outdated facts and refresh if still relevant.', 'citeoryx' ),
-				array( 'days_since_update' => (int) floor( ( time() - $modified ) / DAY_IN_SECONDS ) )
+				array( 'days_since_update' => (int) floor( ( $now - $modified ) / DAY_IN_SECONDS ) )
 			);
 		}
 
@@ -341,5 +358,46 @@ class IssueEngine {
 		}
 
 		$this->issue_repo->resolve_missing( (int) $item->id, $codes );
+	}
+
+	/**
+	 * Normalize canonical URLs before comparison to avoid trailing-slash or case false positives.
+	 *
+	 * @param string $url URL to normalize.
+	 * @return string
+	 */
+	private function normalize_canonical_url( string $url ): string {
+		$parts = wp_parse_url( trim( $url ) );
+		if ( ! is_array( $parts ) || empty( $parts['host'] ) ) {
+			return untrailingslashit( trim( $url ) );
+		}
+
+		$scheme = strtolower( (string) ( $parts['scheme'] ?? 'https' ) );
+		$host   = strtolower( (string) $parts['host'] );
+		$port   = isset( $parts['port'] ) ? ':' . $parts['port'] : '';
+		$path   = untrailingslashit( (string) ( $parts['path'] ?? '' ) );
+		$query  = isset( $parts['query'] ) && '' !== $parts['query'] ? '?' . $parts['query'] : '';
+
+		return $scheme . '://' . $host . $port . $path . $query;
+	}
+
+	/**
+	 * Parse a site-local MySQL datetime while rejecting zero-dates.
+	 *
+	 * @param string|null $datetime Datetime string.
+	 * @return int|null
+	 */
+	private function parse_site_timestamp( ?string $datetime ): ?int {
+		if ( null === $datetime || '' === trim( $datetime ) || str_starts_with( trim( $datetime ), '0000-00-00' ) ) {
+			return null;
+		}
+
+		$parsed = date_create_immutable( $datetime, wp_timezone() );
+		if ( false === $parsed ) {
+			return null;
+		}
+
+		$timestamp = $parsed->getTimestamp();
+		return $timestamp > 0 ? $timestamp : null;
 	}
 }

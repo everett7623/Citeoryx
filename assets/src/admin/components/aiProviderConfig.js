@@ -5,11 +5,14 @@ export const providerOptions = [
 	{ label: 'OpenAI', value: 'openai' },
 	{ label: 'Anthropic (Claude)', value: 'anthropic' },
 	{
-		label: 'Sub2API / OpenAI Responses（Codex）',
+		label: __( 'OpenAI Responses 协议（兼容网关）', 'citeoryx' ),
 		value: 'openai_responses',
 	},
-	{ label: 'OpenAI 兼容 API', value: 'openai_compatible' },
-	{ label: 'Anthropic 兼容 API', value: 'anthropic_compatible' },
+	{ label: __( 'OpenAI 兼容 API', 'citeoryx' ), value: 'openai_compatible' },
+	{
+		label: __( 'Anthropic 兼容 API', 'citeoryx' ),
+		value: 'anthropic_compatible',
+	},
 	{ label: 'DeepSeek', value: 'deepseek' },
 ];
 
@@ -61,7 +64,7 @@ export const getEndpointField = ( provider ) => {
 		return {
 			label: __( 'API 服务根地址', 'citeoryx' ),
 			help: __(
-				'例如 https://sub2.uukk.de；系统会按 Responses 协议请求 /v1/responses。',
+				'例如 https://api.example.com；系统会按 Responses 协议请求 /v1/responses。',
 				'citeoryx'
 			),
 			editable: true,
@@ -96,6 +99,21 @@ export const isValidTimeout = ( value ) => {
 	return Number.isInteger( timeout ) && timeout >= 10 && timeout <= 180;
 };
 
-export const isSub2ApiServiceRoot = ( provider, baseUrl ) =>
-	provider === 'openai_compatible' &&
-	/^https:\/\/sub2\.uukk\.de\/?(?:\?.*)?$/i.test( baseUrl );
+export const isSub2ApiServiceRoot = ( provider, baseUrl ) => {
+	if ( provider !== 'openai_compatible' || typeof baseUrl !== 'string' ) {
+		return false;
+	}
+	const trimmed = baseUrl.trim();
+	if ( ! /^https:\/\//i.test( trimmed ) ) {
+		return false;
+	}
+	try {
+		const parsed = new URL( trimmed );
+		return (
+			parsed.protocol === 'https:' &&
+			( parsed.pathname === '' || parsed.pathname === '/' )
+		);
+	} catch {
+		return false;
+	}
+};

@@ -48,6 +48,9 @@ class LinkRepository {
 
 		$existing = $this->find_existing( $link->source_content_id, $link->target_url_hash );
 		if ( $existing ) {
+			if ( null === $link->http_status && null !== $existing->http_status ) {
+				$data['http_status'] = $existing->http_status;
+			}
 			$wpdb->update( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
 				$this->table(),
 				$data,
@@ -105,8 +108,9 @@ class LinkRepository {
 
 		return (int) $wpdb->get_var( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
 			$wpdb->prepare(
-				'SELECT COUNT(*) FROM %i WHERE target_content_id = %d AND is_internal = 1',
+				'SELECT COUNT(*) FROM %i WHERE target_content_id = %d AND source_content_id != %d AND is_internal = 1',
 				$this->table(),
+				$content_id,
 				$content_id
 			)
 		);
@@ -190,6 +194,35 @@ class LinkRepository {
 		);
 
 		return array_map( 'intval', $results );
+	}
+
+	/**
+	 * Delete links from a source that are no longer present after a rescan.
+	 *
+	 * @param int           $source_content_id Source content ID.
+	 * @param array<string> $keep_hashes       Target URL hashes still present in the post.
+	 * @return void
+	 */
+	public function delete_stale_by_source( int $source_content_id, array $keep_hashes ): void {
+		global $wpdb;
+
+		$keep_hashes = array_values( array_unique( array_filter( $keep_hashes, 'strlen' ) ) );
+		if ( empty( $keep_hashes ) ) {
+			$this->delete_by_source( $source_content_id );
+			return;
+		}
+
+		$placeholders = implode( ',', array_fill( 0, count( $keep_hashes ), '%s' ) );
+		$params       = array_merge( array( $this->table(), $source_content_id ), $keep_hashes );
+		// Placeholder list is generated from a fixed %s token matching the hash list.
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber
+		$wpdb->query(
+			$wpdb->prepare(
+				"DELETE FROM %i WHERE source_content_id = %d AND target_url_hash NOT IN ({$placeholders})",
+				$params
+			)
+		);
+		// phpcs:enable WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber
 	}
 
 	/**

@@ -1,3 +1,5 @@
+import { __ } from '@wordpress/i18n';
+
 const textBytes = ( value ) => {
 	const bytes = [];
 	for ( const character of value ) {
@@ -44,7 +46,7 @@ const objectBytes = ( id, body ) =>
 
 export const buildPdfFromJpegPages = ( pages ) => {
 	if ( ! Array.isArray( pages ) || pages.length === 0 ) {
-		throw new Error( 'PDF requires at least one page.' );
+		throw new Error( __( 'PDF 至少需要一页内容。', 'citeoryx' ) );
 	}
 
 	const pageWidth = 595.28;
@@ -68,7 +70,7 @@ export const buildPdfFromJpegPages = ( pages ) => {
 			! page.width ||
 			! page.height
 		) {
-			throw new Error( 'PDF page image is invalid.' );
+			throw new Error( __( 'PDF 页面图像无效。', 'citeoryx' ) );
 		}
 		const pageId = pageIds[ index ];
 		const imageId = pageId + 1;

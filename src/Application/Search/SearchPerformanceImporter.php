@@ -99,15 +99,28 @@ class SearchPerformanceImporter {
 		foreach ( $items as $item ) {
 			++$results['processed'];
 			$results['last_id'] = (int) $item->id;
+
+			if ( $item->object_id && 'post' === $item->object_type ) {
+				$post = get_post( (int) $item->object_id );
+				if ( $post && 'publish' !== $post->post_status ) {
+					continue;
+				}
+			}
+
 			foreach ( $providers as $source => $provider ) {
 				if ( isset( $provider_failures[ $source ] ) ) {
 					continue;
 				}
 
 				$page_snapshots = $this->fetch_page_metrics( $provider, $item->canonical_url, $date );
-				if ( $provider->get_last_error() ) {
-					$provider_failures[ $source ] = $provider->get_last_error();
-				} elseif ( ! isset( $provider_failures[ $source ] ) ) {
+				$error          = $provider->get_last_error();
+				if ( $error ) {
+					if ( $this->is_provider_wide_error( $error ) ) {
+						$provider_failures[ $source ] = $error;
+					}
+					continue;
+				}
+				if ( ! isset( $provider_failures[ $source ] ) ) {
 					$provider_success[ $source ] = true;
 				}
 				if ( empty( $page_snapshots ) ) {
@@ -115,13 +128,15 @@ class SearchPerformanceImporter {
 				}
 				foreach ( $page_snapshots as $snapshot_date => $page_data ) {
 					$this->metrics_repo->save( (int) $item->id, $snapshot_date, $source, $page_data['metrics'] );
-					$results['dimension_rows'] += $this->metrics_repo->save_query_pages(
-						(int) $item->id,
-						$source,
-						$snapshot_date,
-						$snapshot_date,
-						$page_data['rows']
-					);
+					if ( ! empty( $page_data['rows'] ) ) {
+						$results['dimension_rows'] += $this->metrics_repo->save_query_pages(
+							(int) $item->id,
+							$source,
+							$snapshot_date,
+							$snapshot_date,
+							$page_data['rows']
+						);
+					}
 					++$results['imported'];
 				}
 			}
@@ -157,25 +172,44 @@ class SearchPerformanceImporter {
 	}
 
 	/**
+	 * Determine whether a provider error indicates a channel-wide failure vs single-URL issue.
+	 *
+	 * @param string $error Error summary.
+	 * @return bool
+	 */
+	private function is_provider_wide_error( string $error ): bool {
+		return (bool) preg_match( '/HTTP (?:401|403|429|5\d\d)|access token|API key is unavailable|request failed/i', $error );
+	}
+
+	/**
 	 * Fetch and group one page's provider rows by their real metric date.
 	 *
 	 * @param SearchConsoleInterface $provider Provider.
 	 * @param string                 $url Canonical URL.
-	 * @param string                 $date Fallback metric date.
+	 * @param string                 $date Target metric date.
 	 * @return array<string, array<string, mixed>>
 	 */
 	private function fetch_page_metrics( SearchConsoleInterface $provider, string $url, string $date ): array {
+		$start_date = $provider instanceof BingWebmasterTools
+			? gmdate( 'Y-m-d', strtotime( $date . ' -6 days' ) )
+			: $date;
 
 		$rows = $provider->get_queries_for_url(
 			$url,
-			$date,
+			$start_date,
 			$date,
 			array(
 				'dimensions' => array( 'query', 'country', 'device' ),
 				'row_limit'  => 100,
 			)
 		);
-		if ( empty( $rows ) ) {
+
+		$page_totals = null;
+		if ( $provider instanceof GoogleSearchConsole && ! $provider->get_last_error() ) {
+			$page_totals = $provider->get_page_totals( $url, $date, $date );
+		}
+
+		if ( empty( $rows ) && null === $page_totals ) {
 			return array();
 		}
 
@@ -190,11 +224,33 @@ class SearchPerformanceImporter {
 
 		$snapshots = array();
 		foreach ( $grouped as $row_date => $date_rows ) {
+			$metrics = $this->summarize_rows( $date_rows );
+			if ( null !== $page_totals && $row_date === $date ) {
+				$metrics = array(
+					'impressions'  => $page_totals['impressions'],
+					'clicks'       => $page_totals['clicks'],
+					'ctr'          => $page_totals['ctr'],
+					'position_avg' => $page_totals['position'],
+				);
+			}
 			$snapshots[ $row_date ] = array(
-				'metrics' => $this->summarize_rows( $date_rows ),
+				'metrics' => $metrics,
 				'rows'    => $date_rows,
 			);
 		}
+
+		if ( null !== $page_totals && ! isset( $snapshots[ $date ] ) ) {
+			$snapshots[ $date ] = array(
+				'metrics' => array(
+					'impressions'  => $page_totals['impressions'],
+					'clicks'       => $page_totals['clicks'],
+					'ctr'          => $page_totals['ctr'],
+					'position_avg' => $page_totals['position'],
+				),
+				'rows'    => array(),
+			);
+		}
+
 		return $snapshots;
 	}
 

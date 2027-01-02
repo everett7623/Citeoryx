@@ -42,7 +42,7 @@
     "high_priority": [...],
     "recent_scans": [...],
     "seo_plugin": "rank-math",
-    "plugin_version": "2.3.1"
+    "plugin_version": "2.4.2"
   }
 }
 ```
@@ -53,7 +53,7 @@
 |---|---|---|
 | GET | `/reports/summary` | 获取可展示、可导出的站点汇总报告 |
 
-需要 `citeoryx_view_dashboard`。响应中的分布字段使用稳定的 `{label,count}` 数组，空结果返回 `[]`；尚无可计算分数时，平均分返回 `null`。
+需要 `citeoryx_view_dashboard`；当传入查询参数 `export=1` 时，还额外要求具备 `citeoryx_export_data` 权限。响应中的分布字段使用稳定的 `{label,count}` 数组，空结果返回 `[]`；尚无可计算分数时，平均分返回 `null`。
 
 后台 PDF 导出复用此响应，不新增二进制 REST 端点：具备 `citeoryx_export_data` 权限的用户可在浏览器端生成 A4 PDF。导出范围固定为响应已有的 28 天趋势、各维度最多 20 条、优先问题和最近扫描各 5 条，不触发额外查询或服务器临时文件。
 
@@ -76,7 +76,16 @@
       "top_items": []
     },
     "scans": { "recent": [] },
-    "plugin": { "version": "2.3.1", "seo_plugin": "rank-math" }
+    "performance": {
+      "period_days": 28,
+      "clicks": 320,
+      "impressions": 4500,
+      "ctr": 0.071111,
+      "position_avg": 8.4,
+      "history": [],
+      "dimensions": { "queries": [], "countries": [], "devices": [] }
+    },
+    "plugin": { "version": "2.4.2", "seo_plugin": "rank-math" }
   }
 }
 ```
@@ -367,7 +376,10 @@ GET 与 POST 使用相同的成功响应结构：
           "source": "google_search_console",
           "baseline": { "impressions": 100, "clicks": 10, "ctr": 0.1, "position_avg": 4.2, "days_with_data": 7 },
           "current": { "impressions": 125, "clicks": 16, "ctr": 0.128, "position_avg": 3.8, "days_with_data": 7 },
-          "delta": { "impressions": 25, "clicks": 6, "ctr": 0.028, "position_avg": -0.4 }
+          "delta": { "impressions": 25, "clicks": 6, "ctr": 0.028, "position_avg": -0.4 },
+          "daily_average_delta": { "impressions": 3.57, "clicks": 0.86 },
+          "days_aligned": true,
+          "partial_data": false
         }]
       }]
     },
@@ -438,7 +450,7 @@ GET 与 POST 使用相同的成功响应结构：
 
 相同基础版本和相同提案重复提交时返回已有 Revision、HTTP 200 且 `created: false`。基础快照已变化时返回 HTTP 409；站点禁用 Revision 时也返回 HTTP 409。接口只插入 `post_type=revision` 的子记录，不调用父文章更新或发布操作。发布后验证复用 `POST /content/{id}/scan`，完成正文扫描和问题重算后重新读取 `editor.workflow`。
 
-`revision_performance` 仅在已验证的提案由 `POST /content/{id}/scan` 成功记录发布时间和验证时间后可用。它使用发布日前后的等长自然日窗口，固定返回 7 天和 28 天比较；每个 `source` 独立聚合，绝不合并 Google Search Console 与 Bing。`state` 为 `collecting` 表示窗口或任一侧来源数据仍在积累，`ready` 表示可比较，`unavailable` 表示对应窗口没有导入指标。平均排名的负 `delta` 表示排名上升。
+`revision_performance` 仅在已验证的提案由 `POST /content/{id}/scan` 成功记录发布时间和验证时间后可用。它使用发布日前后的等长自然日窗口，固定返回 7 天和 28 天比较；每个 `source` 独立聚合，绝不合并 Google Search Console 与 Bing。`state` 为 `collecting` 表示窗口或任一侧来源数据仍在积累，`ready` 表示可比较，`unavailable` 表示对应窗口没有导入指标。当基线与当前窗口有数据天数不一致或未覆盖完整窗口时，`days_aligned` 为 `false` 或 `partial_data` 为 `true`，并额外提供按日均归一化的 `daily_average_delta`。平均排名的负 `delta` 表示排名上升。
 
 ### Integrations
 
@@ -497,7 +509,7 @@ Google and Bing requests retry transient network errors, HTTP 429, and HTTP 5xx 
 }
 ```
 
-`provider` 可为 `openai`、`anthropic`、`deepseek`、`openai_compatible`、`openai_responses`、`anthropic_compatible` 或 `none`。`enabled` 控制内容分析是否可用；关闭后保留服务商设置和加密密钥。`timeout` 为 10-180 秒，默认 60 秒，并实际用于提供商 HTTP 请求。官方提供商的 `model` 可省略并使用默认值。`openai_compatible` 与 `anthropic_compatible` 必须同时提交 `model` 与完整 HTTPS 请求 URL `base_url`，系统会原样使用该 URL。`openai_responses` 用于 Sub2API/Codex 等 Responses 协议网关，`base_url` 填 HTTPS 服务根地址，系统请求其 `/v1/responses`。兼容 URL 允许查询参数，但不得包含用户名、密码或片段。密钥不出现在任何 GET 响应中。
+`provider` 可为 `openai`、`anthropic`、`deepseek`、`openai_compatible`、`openai_responses`、`anthropic_compatible` 或 `none`。`enabled` 控制内容分析是否可用；关闭后保留服务商设置和加密密钥。`timeout` 为 10-180 秒，默认 60 秒，并实际用于提供商 HTTP 请求。官方提供商的 `model` 可省略并使用默认值。`openai_compatible` 与 `anthropic_compatible` 必须同时提交 `model` 与完整 HTTPS 请求 URL `base_url`，系统会原样使用该 URL。`openai_responses` 用于 Sub2API/Codex 等 Responses 协议网关，使用独立密钥键名 `openai_responses_api_key`，`base_url` 可填 HTTPS 服务根地址或完整 `/v1/responses` 端点，系统会自动避免重复拼接 `/v1/responses`。兼容 URL 允许查询参数，但不得包含用户名、密码或片段，且必须解析到公网 IP（阻止内网与元数据地址）。密钥不出现在任何 GET 响应中。
 
 `POST /integrations/ai/validate` 使用当前已保存的提供商、模型、端点、超时和加密 API Key 发送一次最小请求，即使 AI 分析暂时关闭也可以测试。接口返回 `data.valid` 与可展示的 `data.message`，不会包含密钥或第三方响应正文。
 

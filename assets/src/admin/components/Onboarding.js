@@ -12,6 +12,7 @@ import {
 import SiteProfileFields from './SiteProfileFields';
 import { getSettingsData } from '../settingsData';
 import { getApiErrorMessage } from '../apiError';
+import { getProfileFieldError, validateProfile } from '../profileValidation';
 
 const Onboarding = ( { initialData, onComplete } ) => {
 	const profileOptions = initialData.profile_options;
@@ -25,44 +26,7 @@ const Onboarding = ( { initialData, onComplete } ) => {
 	const [ fieldErrors, setFieldErrors ] = useState( {} );
 
 	const validateField = ( fieldName, value ) => {
-		let errorMessage = null;
-
-		switch ( fieldName ) {
-			case 'site_type':
-			case 'primary_goal':
-			case 'update_rhythm':
-			case 'risk_level':
-			case 'review_cycle_days':
-				if ( ! value ) {
-					errorMessage = __( '此字段必填', 'citeoryx' );
-				}
-				break;
-			case 'main_language':
-				if ( ! value || value.trim() === '' ) {
-					errorMessage = __( '请输入主要语言', 'citeoryx' );
-				} else if ( value.length > 20 ) {
-					errorMessage = __(
-						'语言代码不能超过 20 个字符',
-						'citeoryx'
-					);
-				}
-				break;
-			case 'main_region':
-				if ( ! value || value.trim() === '' ) {
-					errorMessage = __( '请输入主要地区', 'citeoryx' );
-				} else if ( value.length > 20 ) {
-					errorMessage = __(
-						'地区代码不能超过 20 个字符',
-						'citeoryx'
-					);
-				}
-				break;
-			case 'core_content_types':
-				if ( ! value || value.length === 0 ) {
-					errorMessage = __( '请至少选择一种内容类型', 'citeoryx' );
-				}
-				break;
-		}
+		const errorMessage = getProfileFieldError( fieldName, value );
 
 		setFieldErrors( ( prev ) => {
 			if ( errorMessage ) {
@@ -84,30 +48,9 @@ const Onboarding = ( { initialData, onComplete } ) => {
 	};
 
 	const save = () => {
-		// 验证所有字段
-		const fieldsToValidate = [
-			'site_type',
-			'primary_goal',
-			'main_language',
-			'main_region',
-			'update_rhythm',
-			'risk_level',
-			'review_cycle_days',
-			'core_content_types',
-		];
-
-		let hasErrors = false;
-		fieldsToValidate.forEach( ( field ) => {
-			const value =
-				field === 'core_content_types'
-					? profile.core_content_types
-					: profile[ field ];
-			if ( ! validateField( field, value ) ) {
-				hasErrors = true;
-			}
-		} );
-
-		if ( hasErrors ) {
+		const errors = validateProfile( profile );
+		if ( Object.keys( errors ).length > 0 ) {
+			setFieldErrors( errors );
 			setError( __( '请修正表单中的错误后再提交。', 'citeoryx' ) );
 			return;
 		}

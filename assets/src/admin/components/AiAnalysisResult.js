@@ -1,5 +1,6 @@
 import { __ } from '@wordpress/i18n';
 import { getAiAnalysisResult } from '../aiAnalysis';
+import { labelFromMap, severityLabels } from '../labels';
 import { confidenceLabel, optimizerCategoryLabel } from './optimizerLabels';
 
 const TextList = ( { emptyText, items } ) =>
@@ -75,7 +76,10 @@ const AiAnalysisResult = ( { task } ) => {
 									<span
 										className={ `citeoryx-badge--${ suggestion.priority }` }
 									>
-										{ suggestion.priority }
+										{ labelFromMap(
+											severityLabels,
+											suggestion.priority
+										) }
 									</span>
 									<strong>{ suggestion.title }</strong>
 									<span className="citeoryx-rec__category">

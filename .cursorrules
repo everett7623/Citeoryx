@@ -18,7 +18,7 @@ WordPress Plugin - 内容健康度监控与 AI 可发现性引擎
 - **Provider Adapter**：外部服务（AI、GSC、Bing）通过 Adapter 隔离（`src/Integrations/*/`）
 
 ### 2. SEO 插件兼容性
-- **只读取、不输出**：读取 Rank Math / Yoast / AIOSEO 数据，但不输出前台 SEO 标签
+- **只读取、不输出**：读取 Rank Math / Yoast / AIOSEO / SEOPress 数据，但不输出前台 SEO 标签
 - 适配器位于 `src/Integrations/SeoPlugins/`
 
 ### 3. 命名规范

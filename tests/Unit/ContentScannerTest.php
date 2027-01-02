@@ -177,4 +177,36 @@ class ContentScannerTest extends WP_UnitTestCase {
 		$this->assertSame( 0, $link_repo->count_outbound( $item->id ) );
 		$this->assertSame( array(), $metrics_repo->get_recent( $item->id, 'gsc', 365 ) );
 	}
+
+	public function test_rescan_preserves_external_link_http_status_and_ignores_self_and_anchor_links(): void {
+		$this->set_permalink_structure( '/%postname%/' );
+		$post_id = self::factory()->post->create(
+			array(
+				'post_name'    => 'rescan-links',
+				'post_content' => '<p><a href="#section">Anchor</a> <a href="https://example.com/broken">Broken</a></p>',
+			)
+		);
+		wp_update_post(
+			array(
+				'ID'           => $post_id,
+				'post_content' => '<p><a href="#section">Anchor</a> <a href="' . esc_url( get_permalink( $post_id ) ) . '">Self</a> <a href="https://example.com/broken">Broken</a></p>',
+			)
+		);
+
+		$content_repo = new ContentRepository();
+		$link_repo    = new LinkRepository();
+		$scanner      = new ContentScanner( $content_repo, $link_repo, new SeoPluginAdapterFactory() );
+
+		$item = $scanner->scan_post( $post_id );
+		$this->assertNotNull( $item );
+		$this->assertSame( 0, $item->metadata['internal_links'] );
+		$this->assertSame( 0, $link_repo->count_inbound( $item->id ) );
+
+		$existing = $link_repo->find_existing( $item->id, md5( 'https://example.com/broken' ) );
+		$this->assertNotNull( $existing );
+		$link_repo->update_status( $existing->id, 404, 'Not Found' );
+
+		$scanner->scan_post( $post_id );
+		$this->assertSame( 1, $link_repo->count_broken_outbound( $item->id ) );
+	}
 }

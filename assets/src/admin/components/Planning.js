@@ -11,6 +11,8 @@ import {
 	Spinner,
 } from '@wordpress/components';
 import { getApiErrorMessage } from '../apiError';
+import { safeHttpUrl } from '../safeUrl';
+import { contentStatusLabels, labelFromMap } from '../labels';
 import PlanningCalendar from './PlanningCalendar';
 
 const typeLabels = {
@@ -171,20 +173,33 @@ const Planning = () => {
 									</strong>
 								</p>
 								<ul className="citeoryx-issue-list">
-									{ item.pages.map( ( candidate ) => (
-										<li key={ candidate.content_id }>
-											<a
-												href={ candidate.url }
-												target="_blank"
-												rel="noreferrer"
-											>
-												{ candidate.url }
-											</a>
-											{ ` · ${ candidate.status } · #${
-												candidate.position_avg ?? '—'
-											}` }
-										</li>
-									) ) }
+									{ item.pages.map( ( candidate ) => {
+										const href = safeHttpUrl(
+											candidate.url
+										);
+										return (
+											<li key={ candidate.content_id }>
+												{ href ? (
+													<a
+														href={ href }
+														target="_blank"
+														rel="noopener noreferrer"
+													>
+														{ candidate.url }
+													</a>
+												) : (
+													candidate.url
+												) }
+												{ ` · ${ labelFromMap(
+													contentStatusLabels,
+													candidate.status
+												) } · #${
+													candidate.position_avg ??
+													'—'
+												}` }
+											</li>
+										);
+									} ) }
 								</ul>
 							</CardBody>
 						</Card>

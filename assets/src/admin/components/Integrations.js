@@ -1,7 +1,8 @@
-import { useEffect, useState } from '@wordpress/element';
+import { useEffect, useRef, useState } from '@wordpress/element';
 import { __, sprintf } from '@wordpress/i18n';
 import apiFetch from '@wordpress/api-fetch';
 import { getApiErrorMessage } from '../apiError';
+import { safeGoogleAuthUrl } from '../safeUrl';
 import {
 	Button,
 	Card,
@@ -54,9 +55,19 @@ const Integrations = () => {
 	const [ saving, setSaving ] = useState( false );
 	const [ validating, setValidating ] = useState( null );
 	const [ notice, setNotice ] = useState( null );
+	const requestIdRef = useRef( 0 );
+	const mountedRef = useRef( true );
+
+	useEffect( () => {
+		mountedRef.current = true;
+		return () => {
+			mountedRef.current = false;
+		};
+	}, [] );
 
 	const loadStatus = ( options = {} ) => {
 		const includeAi = options.includeAi !== false;
+		const requestId = ++requestIdRef.current;
 		setLoading( true );
 		return Promise.all( [
 			apiFetch( { path: 'citeoryx/v1/integrations/gsc' } ),
@@ -66,6 +77,12 @@ const Integrations = () => {
 				: Promise.resolve( null ),
 		] )
 			.then( ( [ gscResponse, bingResponse, aiResponse ] ) => {
+				if (
+					! mountedRef.current ||
+					requestId !== requestIdRef.current
+				) {
+					return;
+				}
 				setGsc( gscResponse.data );
 				setBing( bingResponse.data );
 				if ( aiResponse ) {
@@ -89,14 +106,35 @@ const Integrations = () => {
 					} );
 				}
 			} )
-			.catch( () =>
-				setNotice( {
-					status: 'error',
-					text: __( '无法加载集成状态。', 'citeoryx' ),
-				} )
-			)
-			.finally( () => setLoading( false ) );
+			.catch( () => {
+				if (
+					mountedRef.current &&
+					requestId === requestIdRef.current
+				) {
+					setNotice( {
+						status: 'error',
+						text: __( '无法加载集成状态。', 'citeoryx' ),
+					} );
+				}
+			} )
+			.finally( () => {
+				if (
+					mountedRef.current &&
+					requestId === requestIdRef.current
+				) {
+					setLoading( false );
+				}
+			} );
 	};
+
+	const reloadAiStatus = () =>
+		apiFetch( { path: 'citeoryx/v1/integrations/ai' } ).then(
+			( aiResponse ) => {
+				if ( mountedRef.current ) {
+					setAi( aiResponse.data );
+				}
+			}
+		);
 
 	useEffect( () => {
 		loadStatus();
@@ -120,7 +158,18 @@ const Integrations = () => {
 			data: { client_id: clientId, client_secret: clientSecret },
 		} )
 			.then( ( response ) => {
-				window.location.assign( response.data.auth_url );
+				const authUrl = safeGoogleAuthUrl( response.data?.auth_url );
+				if ( authUrl ) {
+					window.location.assign( authUrl );
+				} else if ( mountedRef.current ) {
+					setNotice( {
+						status: 'error',
+						text: __(
+							'Google 授权地址无效，请检查 OAuth 凭据。',
+							'citeoryx'
+						),
+					} );
+				}
 			} )
 			.catch( ( error ) =>
 				setNotice( {
@@ -135,8 +184,9 @@ const Integrations = () => {
 	};
 
 	const connectGsc = () => {
-		if ( gsc?.auth_url ) {
-			window.location.assign( gsc.auth_url );
+		const authUrl = safeGoogleAuthUrl( gsc?.auth_url );
+		if ( authUrl ) {
+			window.location.assign( authUrl );
 		}
 	};
 
@@ -279,7 +329,7 @@ const Integrations = () => {
 			) }
 			<AiIntegrationSettings
 				ai={ ai }
-				onSaved={ loadStatus }
+				onSaved={ reloadAiStatus }
 				setNotice={ setNotice }
 			/>
 			<Card>
@@ -313,6 +363,7 @@ const Integrations = () => {
 									'citeoryx'
 								) }
 								type="password"
+								autoComplete="new-password"
 								value={ clientSecret }
 								onChange={ setClientSecret }
 							/>
@@ -372,6 +423,7 @@ const Integrations = () => {
 							<TextControl
 								label={ __( 'API Key', 'citeoryx' ) }
 								type="password"
+								autoComplete="new-password"
 								value={ bingApiKey }
 								onChange={ setBingApiKey }
 							/>

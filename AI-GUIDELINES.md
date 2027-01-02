@@ -43,7 +43,7 @@
 - **API Key 读取顺序**：`CITEORYX_*` 常量 → 同名环境变量 → 数据库加密值（Sodium，回退 OpenSSL）。`KeyStore::get('openai_api_key')` 对应 `define( 'CITEORYX_OPENAI_API_KEY', ... )`。
 - **外部 HTTP 走 `Infrastructure\Http\HttpClient`**：内置 SSRF 校验、`wp_safe_remote_*`、超时与响应大小上限。不要直接 cURL，也不要绕过它调 `wp_remote_*`。
 - **REST 权限**：`permission_callback` + `Capabilities::*` 常量。涉及单条内容的端点必须接 `can_access_content()` / `can_access_content_id()`，否则 Author / Contributor 会越权。
-- **密钥不外泄**：后台只显示掩码值，REST 响应和日志都不得包含完整 Key。
+- **密钥不外泄**：REST 响应仅返回密钥是否已配置的布尔标志，日志与前端均不返回密钥原文或掩码片段。
 
 ## 开发命令
 

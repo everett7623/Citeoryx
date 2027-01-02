@@ -9,6 +9,7 @@ namespace Citeoryx\Application\Optimize;
 
 use Citeoryx\Domain\Content\ContentRepository;
 use Citeoryx\Domain\Issue\IssueRepository;
+use Citeoryx\Domain\Metrics\MetricsRepository;
 use Citeoryx\Application\Analyze\HealthScorer;
 use Citeoryx\Application\Analyze\AiReadinessScorer;
 
@@ -23,6 +24,7 @@ class Optimizer {
 	private AiReadinessScorer $aeo_scorer;
 	private InternalLinkSuggester $link_suggester;
 	private RevisionPerformanceMonitor $performance_monitor;
+	private MetricsRepository $metrics_repo;
 
 	public function __construct(
 		ContentRepository $content_repo,
@@ -30,7 +32,8 @@ class Optimizer {
 		HealthScorer $health_scorer,
 		AiReadinessScorer $aeo_scorer,
 		InternalLinkSuggester $link_suggester,
-		RevisionPerformanceMonitor $performance_monitor
+		RevisionPerformanceMonitor $performance_monitor,
+		?MetricsRepository $metrics_repo = null
 	) {
 		$this->content_repo        = $content_repo;
 		$this->issue_repo          = $issue_repo;
@@ -38,6 +41,7 @@ class Optimizer {
 		$this->aeo_scorer          = $aeo_scorer;
 		$this->link_suggester      = $link_suggester;
 		$this->performance_monitor = $performance_monitor;
+		$this->metrics_repo        = $metrics_repo ?? new MetricsRepository();
 	}
 
 	/**
@@ -54,28 +58,31 @@ class Optimizer {
 			);
 		}
 
-		$issues = $this->issue_repo->list(
+		$issues         = $this->issue_repo->list(
 			array(
 				'content_id' => $content_id,
-				'status'     => 'open',
+				'statuses'   => array( 'open', 'in_progress' ),
 			),
 			1,
 			100
 		);
-		$issues = $issues['items'];
-		$meta   = $item->metadata;
+		$issues         = $issues['items'];
+		$meta           = $item->metadata;
+		$search_metrics = $this->metrics_repo->aggregate_recent_all_sources( $content_id, 28 );
 
-		$health = $this->health_scorer->score( $item, $issues );
+		$health = $this->health_scorer->score( $item, $issues, $search_metrics );
 		$aeo    = $this->aeo_scorer->score( $item );
 
 		$recommendations = array();
+		$issue_codes     = array();
 
 		foreach ( $issues as $issue ) {
-			$recommendations[] = $this->map_issue_to_recommendation( $issue );
+			$issue_codes[ $issue->issue_code ] = true;
+			$recommendations[]                 = $this->map_issue_to_recommendation( $issue );
 		}
 
 		$word_count = $meta['word_count'] ?? 0;
-		if ( $word_count < 300 ) {
+		if ( $word_count < 300 && ! isset( $issue_codes['CX_CONTENT_THIN_VALUE'] ) ) {
 			$recommendations[] = array(
 				'category'    => 'content',
 				'priority'    => 'high',
@@ -87,7 +94,7 @@ class Optimizer {
 
 		$headings      = $meta['headings'] ?? array();
 		$heading_count = is_array( $headings ) ? array_sum( $headings ) : 0;
-		if ( $heading_count < 2 ) {
+		if ( $heading_count < 2 && ! isset( $issue_codes['CX_CONTENT_TITLE_STRUCTURE'] ) ) {
 			$recommendations[] = array(
 				'category'    => 'structure',
 				'priority'    => 'medium',
@@ -98,7 +105,7 @@ class Optimizer {
 		}
 
 		$internal_links = $meta['internal_links'] ?? 0;
-		if ( $internal_links < 2 ) {
+		if ( $internal_links < 2 && ! isset( $issue_codes['CX_LINK_ORPHANED'] ) ) {
 			$recommendations[] = array(
 				'category'    => 'links',
 				'priority'    => 'medium',

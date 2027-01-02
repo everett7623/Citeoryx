@@ -13,6 +13,7 @@ import SiteProfileFields from './SiteProfileFields';
 import NotificationSettings from './NotificationSettings';
 import { getSettingsData } from '../settingsData';
 import { getApiErrorMessage } from '../apiError';
+import { getProfileFieldError, validateProfile } from '../profileValidation';
 
 const Settings = ( { initialData, onSaved } ) => {
 	const [ settings, setSettings ] = useState( initialData.settings );
@@ -20,6 +21,7 @@ const Settings = ( { initialData, onSaved } ) => {
 	const [ loading, setLoading ] = useState( false );
 	const [ saved, setSaved ] = useState( false );
 	const [ error, setError ] = useState( null );
+	const [ fieldErrors, setFieldErrors ] = useState( {} );
 	const [ notificationStatus, setNotificationStatus ] = useState(
 		initialData.notification_status
 	);
@@ -27,7 +29,46 @@ const Settings = ( { initialData, onSaved } ) => {
 		initialData.critical_alert_status
 	);
 
+	const validateField = ( fieldName, value ) => {
+		const errorMessage = getProfileFieldError( fieldName, value );
+		setFieldErrors( ( prev ) => {
+			if ( errorMessage ) {
+				return { ...prev, [ fieldName ]: errorMessage };
+			}
+			const { [ fieldName ]: _, ...rest } = prev;
+			return rest;
+		} );
+		return errorMessage === null;
+	};
+
+	const handleProfileChange = ( nextProfile ) => {
+		setProfile( nextProfile );
+		if ( error ) {
+			setError( null );
+		}
+	};
+
+	const handleWeeklyStatus = ( nextStatus ) => {
+		setNotificationStatus( nextStatus );
+		if ( onSaved ) {
+			onSaved( {
+				...initialData,
+				settings,
+				profile,
+				notification_status: nextStatus,
+				critical_alert_status: criticalAlertStatus,
+			} );
+		}
+	};
+
 	const save = () => {
+		const errors = validateProfile( profile );
+		if ( Object.keys( errors ).length > 0 ) {
+			setFieldErrors( errors );
+			setError( __( '请修正表单中的错误后再提交。', 'citeoryx' ) );
+			return;
+		}
+
 		setError( null );
 		setSaved( false );
 		setLoading( true );
@@ -42,6 +83,7 @@ const Settings = ( { initialData, onSaved } ) => {
 				setProfile( data.profile );
 				setNotificationStatus( data.notification_status );
 				setCriticalAlertStatus( data.critical_alert_status );
+				setFieldErrors( {} );
 				setSaved( true );
 				if ( onSaved ) {
 					onSaved( data );
@@ -76,7 +118,9 @@ const Settings = ( { initialData, onSaved } ) => {
 					<SiteProfileFields
 						profile={ profile }
 						options={ initialData.profile_options }
-						onChange={ setProfile }
+						onChange={ handleProfileChange }
+						onValidate={ validateField }
+						errors={ fieldErrors }
 					/>
 				</CardBody>
 			</Card>
@@ -86,7 +130,7 @@ const Settings = ( { initialData, onSaved } ) => {
 				onChange={ setSettings }
 				loading={ loading }
 				weeklyStatus={ notificationStatus }
-				onWeeklyStatus={ setNotificationStatus }
+				onWeeklyStatus={ handleWeeklyStatus }
 				criticalStatus={ criticalAlertStatus }
 			/>
 

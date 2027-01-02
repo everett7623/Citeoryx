@@ -33,7 +33,7 @@ class OpenAiCompatibleProvider extends AbstractAiProvider {
 	 * @return bool
 	 */
 	public function is_configured(): bool {
-		return parent::is_configured() && false !== wp_http_validate_url( $this->api_url );
+		return parent::is_configured() && AiProviderFactory::is_valid_base_url( $this->api_url );
 	}
 
 	/**
@@ -59,10 +59,24 @@ class OpenAiCompatibleProvider extends AbstractAiProvider {
 				),
 				'temperature' => 0.3,
 				'max_tokens'  => 1024,
+				'stream'      => false,
 			)
 		);
 
 		$content = $body['choices'][0]['message']['content'] ?? '';
-		return is_string( $content ) ? $content : '';
+		if ( is_string( $content ) ) {
+			return $content;
+		}
+		if ( is_array( $content ) ) {
+			$parts = '';
+			foreach ( $content as $block ) {
+				if ( is_array( $block ) && is_string( $block['text'] ?? null ) ) {
+					$parts .= $block['text'];
+				}
+			}
+			return $parts;
+		}
+
+		return '';
 	}
 }

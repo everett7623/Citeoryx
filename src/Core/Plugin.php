@@ -104,11 +104,20 @@ class Plugin {
 	}
 
 	/**
-	 * Set locale / text domain.
+	 * Register plugin textdomain loading on init (WordPress 6.7+ requirement).
 	 *
 	 * @return void
 	 */
 	private function set_locale(): void {
+		add_action( 'init', array( $this, 'load_textdomain' ) );
+	}
+
+	/**
+	 * Load plugin translations.
+	 *
+	 * @return void
+	 */
+	public function load_textdomain(): void {
 		load_plugin_textdomain( 'citeoryx', false, dirname( plugin_basename( CITEORYX_PLUGIN_FILE ) ) . '/languages' );
 	}
 
@@ -132,23 +141,30 @@ class Plugin {
 	public function handle_gsc_oauth_callback(): void {
 		// OAuth callbacks validate the provider state token instead of a WordPress nonce.
 		// phpcs:disable WordPress.Security.NonceVerification.Recommended
+		$page   = isset( $_GET['page'] ) ? sanitize_key( wp_unslash( $_GET['page'] ) ) : '';
 		$action = isset( $_GET['action'] ) ? sanitize_key( wp_unslash( $_GET['action'] ) ) : '';
-		if ( GoogleOAuth::REDIRECT_ACTION !== $action ) {
+		if ( 'citeoryx-dashboard' !== $page || GoogleOAuth::REDIRECT_ACTION !== $action ) {
 			return;
 		}
 
 		if ( ! current_user_can( Capabilities::MANAGE_INTEGRATIONS ) ) {
-			wp_die( esc_html__( 'You do not have permission to connect Google Search Console.', 'citeoryx' ) );
+			wp_die(
+				esc_html__( 'You do not have permission to connect Google Search Console.', 'citeoryx' ),
+				'',
+				array( 'response' => 403 )
+			);
 		}
 
-		$code  = isset( $_GET['code'] ) ? sanitize_text_field( wp_unslash( $_GET['code'] ) ) : '';
+		// Preserve OAuth authorization code verbatim without stripping percent-encoded bytes.
+		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- OAuth codes are opaque tokens sent to Google's token endpoint.
+		$code  = isset( $_GET['code'] ) ? trim( (string) wp_unslash( $_GET['code'] ) ) : '';
 		$state = isset( $_GET['state'] ) ? sanitize_text_field( wp_unslash( $_GET['state'] ) ) : '';
 		// phpcs:enable WordPress.Security.NonceVerification.Recommended
-		$oauth  = new GoogleOAuth();
-		$result = $code && $state && $oauth->handle_callback( $code, $state );
+		$oauth  = $this->container->get( GoogleOAuth::class );
+		$result = '' !== $code && '' !== $state && $oauth->handle_callback( $code, $state );
 
-		set_transient( 'citeoryx_gsc_connection_result', $result ? 'connected' : 'failed', 60 );
-		wp_safe_redirect( admin_url( 'admin.php?page=citeoryx-dashboard' ) );
+		set_transient( GoogleOAuth::connection_result_transient_key(), $result ? 'connected' : 'failed', 60 );
+		wp_safe_redirect( admin_url( 'admin.php?page=citeoryx-dashboard#/integrations' ) );
 		exit;
 	}
 
@@ -213,7 +229,7 @@ class Plugin {
 		$schema_manager->maybe_upgrade();
 		Capabilities::maybe_upgrade();
 		if ( CITEORYX_VERSION !== get_option( 'citeoryx_version', '' ) ) {
-			update_option( 'citeoryx_version', CITEORYX_VERSION, false );
+			update_option( 'citeoryx_version', CITEORYX_VERSION, true );
 		}
 	}
 }

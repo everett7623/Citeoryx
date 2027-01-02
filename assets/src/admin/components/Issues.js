@@ -2,6 +2,13 @@ import { useState, useEffect, useCallback, useRef } from '@wordpress/element';
 import { __ } from '@wordpress/i18n';
 import apiFetch from '@wordpress/api-fetch';
 import { getApiErrorMessage } from '../apiError';
+import { downloadCsv } from '../csvExport';
+import {
+	categoryLabels,
+	issueStatusLabels,
+	labelFromMap,
+	severityLabels,
+} from '../labels';
 import {
 	Card,
 	CardBody,
@@ -36,13 +43,22 @@ const Issues = () => {
 	const [ total, setTotal ] = useState( 0 );
 	const [ page, setPage ] = useState( 1 );
 	const [ loading, setLoading ] = useState( true );
+	const [ resolvingId, setResolvingId ] = useState( null );
 	const [ status, setStatus ] = useState( 'open' );
 	const [ error, setError ] = useState( null );
 	const requestIdRef = useRef( 0 );
+	const mountedRef = useRef( true );
 	const statusRef = useRef( status );
 	const pageRef = useRef( page );
 	statusRef.current = status;
 	pageRef.current = page;
+
+	useEffect( () => {
+		mountedRef.current = true;
+		return () => {
+			mountedRef.current = false;
+		};
+	}, [] );
 
 	const fetchIssues = useCallback( ( currentPage, requestedStatus ) => {
 		const requestId = ++requestIdRef.current;
@@ -91,61 +107,63 @@ const Issues = () => {
 	}, [ fetchIssues, page, status ] );
 
 	const resolveIssue = ( id ) => {
+		if ( resolvingId !== null ) {
+			return;
+		}
+		setResolvingId( id );
 		setError( null );
 		apiFetch( {
 			path: `citeoryx/v1/issues/${ id }`,
 			method: 'PATCH',
 			data: { status: 'resolved' },
 		} )
-			.then( () => fetchIssues( pageRef.current, statusRef.current ) )
-			.catch( ( err ) =>
-				setError(
-					getApiErrorMessage(
-						err,
-						__( '无法更新问题。', 'citeoryx' )
-					)
-				)
-			);
+			.then( () => {
+				if ( mountedRef.current ) {
+					fetchIssues( pageRef.current, statusRef.current );
+				}
+			} )
+			.catch( ( err ) => {
+				if ( mountedRef.current ) {
+					setError(
+						getApiErrorMessage(
+							err,
+							__( '无法更新问题。', 'citeoryx' )
+						)
+					);
+				}
+			} )
+			.finally( () => {
+				if ( mountedRef.current ) {
+					setResolvingId( null );
+				}
+			} );
 	};
 
 	const totalPages = Math.ceil( total / 20 );
 
 	const exportCSV = () => {
 		const headers = [
-			'ID',
-			'Issue Code',
-			'Title',
-			'Category',
-			'Severity',
-			'Priority Score',
-			'Status',
+			__( 'ID', 'citeoryx' ),
+			__( '问题代码', 'citeoryx' ),
+			__( '标题', 'citeoryx' ),
+			__( '分类', 'citeoryx' ),
+			__( '严重度', 'citeoryx' ),
+			__( '优先级', 'citeoryx' ),
+			__( '状态', 'citeoryx' ),
 		];
 		const rows = issues.map( ( issue ) => [
 			issue.id,
 			issue.issue_code,
 			issue.title,
-			issue.category,
-			issue.severity,
+			labelFromMap( categoryLabels, issue.category ),
+			labelFromMap( severityLabels, issue.severity ),
 			issue.priority_score ?? '',
-			issue.status,
+			labelFromMap( issueStatusLabels, issue.status ),
 		] );
-		const csv = [ headers, ...rows ]
-			.map( ( row ) =>
-				row
-					.map(
-						( cell ) =>
-							`"${ String( cell ).replace( /"/g, '""' ) }"`
-					)
-					.join( ',' )
-			)
-			.join( '\n' );
-		const blob = new Blob( [ csv ], { type: 'text/csv;charset=utf-8;' } );
-		const url = URL.createObjectURL( blob );
-		const link = document.createElement( 'a' );
-		link.href = url;
-		link.download = `citeoryx-issues-${ status }-page-${ page }.csv`;
-		link.click();
-		URL.revokeObjectURL( url );
+		downloadCsv( `citeoryx-issues-${ status }-page-${ page }.csv`, [
+			headers,
+			...rows,
+		] );
 	};
 
 	return (
@@ -164,19 +182,19 @@ const Issues = () => {
 							value={ status }
 							options={ [
 								{
-									label: __( 'Open', 'citeoryx' ),
+									label: issueStatusLabels.open,
 									value: 'open',
 								},
 								{
-									label: __( 'In progress', 'citeoryx' ),
+									label: issueStatusLabels.in_progress,
 									value: 'in_progress',
 								},
 								{
-									label: __( 'Resolved', 'citeoryx' ),
+									label: issueStatusLabels.resolved,
 									value: 'resolved',
 								},
 								{
-									label: __( 'Ignored', 'citeoryx' ),
+									label: issueStatusLabels.ignored,
 									value: 'ignored',
 								},
 							] }
@@ -223,14 +241,33 @@ const Issues = () => {
 									<tr key={ issue.id }>
 										<td>{ issue.issue_code }</td>
 										<td>{ issue.title }</td>
-										<td>{ issue.category }</td>
-										<td>{ issue.severity }</td>
+										<td>
+											{ labelFromMap(
+												categoryLabels,
+												issue.category
+											) }
+										</td>
+										<td>
+											{ labelFromMap(
+												severityLabels,
+												issue.severity
+											) }
+										</td>
 										<td>{ issue.priority_score ?? '-' }</td>
 										<td>
 											{ canManageIssues &&
-												status === 'open' && (
+												( status === 'open' ||
+													status ===
+														'in_progress' ) && (
 													<Button
 														size="small"
+														disabled={
+															resolvingId !== null
+														}
+														isBusy={
+															resolvingId ===
+															issue.id
+														}
 														onClick={ () =>
 															resolveIssue(
 																issue.id

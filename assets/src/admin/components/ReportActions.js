@@ -1,4 +1,4 @@
-import { useState } from '@wordpress/element';
+import { useEffect, useRef, useState } from '@wordpress/element';
 import { __ } from '@wordpress/i18n';
 import { Button, Notice } from '@wordpress/components';
 import { exportReportCsv } from '../reportCsv';
@@ -7,6 +7,14 @@ import { exportReportPdf } from '../reportPdf';
 const ReportActions = ( { data, loading, onRefresh, canExport } ) => {
 	const [ pdfLoading, setPdfLoading ] = useState( false );
 	const [ pdfError, setPdfError ] = useState( '' );
+	const mountedRef = useRef( true );
+
+	useEffect( () => {
+		mountedRef.current = true;
+		return () => {
+			mountedRef.current = false;
+		};
+	}, [] );
 
 	const downloadPdf = async () => {
 		setPdfLoading( true );
@@ -14,13 +22,17 @@ const ReportActions = ( { data, loading, onRefresh, canExport } ) => {
 		try {
 			await exportReportPdf( data );
 		} catch ( error ) {
-			setPdfError(
-				error instanceof Error
-					? error.message
-					: __( 'PDF 生成失败，请稍后重试。', 'citeoryx' )
-			);
+			if ( mountedRef.current ) {
+				setPdfError(
+					error instanceof Error
+						? error.message
+						: __( 'PDF 生成失败，请稍后重试。', 'citeoryx' )
+				);
+			}
 		} finally {
-			setPdfLoading( false );
+			if ( mountedRef.current ) {
+				setPdfLoading( false );
+			}
 		}
 	};
 

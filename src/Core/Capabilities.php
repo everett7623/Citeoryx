@@ -89,7 +89,7 @@ class Capabilities {
 			}
 		}
 
-		update_option( self::MAPPING_VERSION_OPTION, self::MAPPING_VERSION, false );
+		update_option( self::MAPPING_VERSION_OPTION, self::MAPPING_VERSION, true );
 	}
 
 	/**

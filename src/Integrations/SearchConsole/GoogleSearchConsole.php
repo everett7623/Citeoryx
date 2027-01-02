@@ -45,7 +45,7 @@ class GoogleSearchConsole implements SearchConsoleInterface {
 	public function __construct( GoogleOAuth $oauth, ?RetryPolicy $retry_policy = null ) {
 		$this->oauth        = $oauth;
 		$this->retry_policy = $retry_policy ?: new RetryPolicy();
-		$this->site_url     = trailingslashit( get_option( 'siteurl', home_url() ) );
+		$this->site_url     = trailingslashit( home_url() );
 	}
 
 	/**
@@ -185,6 +185,51 @@ class GoogleSearchConsole implements SearchConsoleInterface {
 	}
 
 	/**
+	 * Fetch accurate page-level totals without query-dimension privacy filtering.
+	 *
+	 * @param string $url        Page URL.
+	 * @param string $start_date Start date (YYYY-MM-DD).
+	 * @param string $end_date   End date (YYYY-MM-DD).
+	 * @return array{clicks: float, impressions: float, ctr: float, position: float}|null
+	 */
+	public function get_page_totals( string $url, string $start_date, string $end_date ): ?array {
+		if ( ! isset( $this->oauth ) || ! isset( $this->site_url ) ) {
+			return null;
+		}
+
+		$body = array(
+			'startDate'             => $start_date,
+			'endDate'               => $end_date,
+			'dimensions'            => array( 'page' ),
+			'dimensionFilterGroups' => array(
+				array(
+					'filters' => array(
+						array(
+							'dimension'  => 'page',
+							'operator'   => 'equals',
+							'expression' => $url,
+						),
+					),
+				),
+			),
+			'rowLimit'              => 1,
+		);
+
+		$data = $this->request( 'POST', '/sites/' . rawurlencode( $this->site_url ) . '/searchAnalytics/query', $body );
+		$row  = $data['rows'][0] ?? null;
+		if ( ! is_array( $row ) ) {
+			return null;
+		}
+
+		return array(
+			'clicks'      => (float) ( $row['clicks'] ?? 0 ),
+			'impressions' => (float) ( $row['impressions'] ?? 0 ),
+			'ctr'         => (float) ( $row['ctr'] ?? 0 ),
+			'position'    => (float) ( $row['position'] ?? 0 ),
+		);
+	}
+
+	/**
 	 * List verified sites in Search Console.
 	 *
 	 * @return array<int, string>
@@ -212,12 +257,14 @@ class GoogleSearchConsole implements SearchConsoleInterface {
 		}
 
 		$args = array(
-			'method'  => $method,
-			'headers' => array(
+			'method'              => $method,
+			'headers'             => array(
 				'Authorization' => 'Bearer ' . $token,
 				'Content-Type'  => 'application/json',
 			),
-			'timeout' => 20,
+			'timeout'             => 20,
+			'redirection'         => 0,
+			'limit_response_size' => 5 * MB_IN_BYTES,
 		);
 
 		if ( ! empty( $body ) ) {
@@ -225,7 +272,7 @@ class GoogleSearchConsole implements SearchConsoleInterface {
 		}
 
 		$response = $this->retry_policy->execute(
-			static fn () => wp_remote_request( self::API_BASE . $path, $args )
+			static fn () => wp_safe_remote_request( self::API_BASE . $path, $args )
 		);
 
 		if ( is_wp_error( $response ) ) {

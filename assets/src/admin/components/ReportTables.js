@@ -1,14 +1,21 @@
 import { __ } from '@wordpress/i18n';
 import { Card, CardBody, CardHeader } from '@wordpress/components';
+import { labelFromMap, scanStatusLabels, scanTypeLabels } from '../labels';
 
-const labelFor = ( value ) => value || __( '未知', 'citeoryx' );
+const labelFor = ( value, map ) =>
+	map ? labelFromMap( map, value ) : value || __( '未知', 'citeoryx' );
 
 const sourceLabels = {
 	google_search_console: 'Google',
 	bing_webmaster_tools: 'Bing',
 };
 
-export const DistributionTable = ( { title, items, emptyLabel } ) => (
+export const DistributionTable = ( {
+	title,
+	items = [],
+	emptyLabel,
+	labelMap,
+} ) => (
 	<Card>
 		<CardHeader>{ title }</CardHeader>
 		<CardBody>
@@ -25,7 +32,7 @@ export const DistributionTable = ( { title, items, emptyLabel } ) => (
 					<tbody>
 						{ items.map( ( item ) => (
 							<tr key={ item.label }>
-								<td>{ labelFor( item.label ) }</td>
+								<td>{ labelFor( item.label, labelMap ) }</td>
 								<td>{ item.count }</td>
 							</tr>
 						) ) }
@@ -36,7 +43,7 @@ export const DistributionTable = ( { title, items, emptyLabel } ) => (
 	</Card>
 );
 
-export const TopIssuesTable = ( { items } ) => (
+export const TopIssuesTable = ( { items = [] } ) => (
 	<Card>
 		<CardHeader>{ __( '优先问题', 'citeoryx' ) }</CardHeader>
 		<CardBody>
@@ -64,7 +71,7 @@ export const TopIssuesTable = ( { items } ) => (
 	</Card>
 );
 
-export const RecentScansTable = ( { items } ) => (
+export const RecentScansTable = ( { items = [] } ) => (
 	<Card>
 		<CardHeader>{ __( '最近扫描', 'citeoryx' ) }</CardHeader>
 		<CardBody>
@@ -82,8 +89,18 @@ export const RecentScansTable = ( { items } ) => (
 					<tbody>
 						{ items.map( ( scan ) => (
 							<tr key={ scan.id }>
-								<td>{ scan.scan_type }</td>
-								<td>{ scan.status }</td>
+								<td>
+									{ labelFromMap(
+										scanTypeLabels,
+										scan.scan_type
+									) }
+								</td>
+								<td>
+									{ labelFromMap(
+										scanStatusLabels,
+										scan.status
+									) }
+								</td>
 								<td>{ scan.started_at || '—' }</td>
 							</tr>
 						) ) }

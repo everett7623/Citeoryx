@@ -55,7 +55,7 @@ class Privacy {
 	}
 
 	/**
-	 * Export user-related data.
+	 * Export user-related data using the standard WordPress personal data exporter structure.
 	 *
 	 * @param string $email_address Email.
 	 * @param int    $page Page.
@@ -71,15 +71,30 @@ class Privacy {
 			);
 		}
 
-		$data = array(
-			array(
-				'name'  => __( 'Assigned Issues', 'citeoryx' ),
-				'value' => $this->count_assigned_issues( $user->ID ),
-			),
-		);
+		$assigned_issues  = $this->count_assigned_issues( $user->ID );
+		$assigned_content = $this->count_assigned_content( $user->ID );
+		$export_items     = array();
+
+		if ( $assigned_issues > 0 || $assigned_content > 0 ) {
+			$export_items[] = array(
+				'group_id'    => 'citeoryx',
+				'group_label' => __( 'Citeoryx Content Health Data', 'citeoryx' ),
+				'item_id'     => 'citeoryx-user-' . $user->ID,
+				'data'        => array(
+					array(
+						'name'  => __( 'Assigned Issues', 'citeoryx' ),
+						'value' => $assigned_issues,
+					),
+					array(
+						'name'  => __( 'Assigned Content Items', 'citeoryx' ),
+						'value' => $assigned_content,
+					),
+				),
+			);
+		}
 
 		return array(
-			'data' => $data,
+			'data' => $export_items,
 			'done' => true,
 		);
 	}
@@ -104,23 +119,35 @@ class Privacy {
 		}
 
 		global $wpdb;
-		$table = $wpdb->prefix . CITEORYX_TABLE_ISSUES;
+		$issues_table  = $wpdb->prefix . CITEORYX_TABLE_ISSUES;
+		$content_table = $wpdb->prefix . CITEORYX_TABLE_CONTENT_ITEMS;
 
-		$updated = $wpdb->update( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
-			$table,
-			array( 'assigned_user_id' => null ),
-			array( 'assigned_user_id' => $user->ID ),
-			array( '%d' ),
-			array( '%d' )
+		$updated_issues = $wpdb->query( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+			$wpdb->prepare(
+				'UPDATE %i SET assigned_user_id = NULL WHERE assigned_user_id = %d',
+				$issues_table,
+				$user->ID
+			)
 		);
-		if ( false !== $updated && $updated > 0 ) {
+
+		$updated_content = $wpdb->query( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+			$wpdb->prepare(
+				'UPDATE %i SET assigned_user_id = NULL WHERE assigned_user_id = %d',
+				$content_table,
+				$user->ID
+			)
+		);
+
+		$removed = ( is_int( $updated_issues ) && $updated_issues > 0 )
+			|| ( is_int( $updated_content ) && $updated_content > 0 );
+		if ( $removed ) {
 			RestResponseCache::invalidate();
 		}
 
 		return array(
-			'items_removed'  => true,
+			'items_removed'  => $removed,
 			'items_retained' => false,
-			'messages'       => array( __( 'Citeoryx issue assignments removed.', 'citeoryx' ) ),
+			'messages'       => $removed ? array( __( 'Citeoryx issue and content assignments removed.', 'citeoryx' ) ) : array(),
 			'done'           => true,
 		);
 	}
@@ -134,6 +161,25 @@ class Privacy {
 	private function count_assigned_issues( int $user_id ): int {
 		global $wpdb;
 		$table = $wpdb->prefix . CITEORYX_TABLE_ISSUES;
+
+		return (int) $wpdb->get_var( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+			$wpdb->prepare(
+				'SELECT COUNT(*) FROM %i WHERE assigned_user_id = %d',
+				$table,
+				$user_id
+			)
+		);
+	}
+
+	/**
+	 * Count assigned content items.
+	 *
+	 * @param int $user_id User ID.
+	 * @return int
+	 */
+	private function count_assigned_content( int $user_id ): int {
+		global $wpdb;
+		$table = $wpdb->prefix . CITEORYX_TABLE_CONTENT_ITEMS;
 
 		return (int) $wpdb->get_var( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
 			$wpdb->prepare(

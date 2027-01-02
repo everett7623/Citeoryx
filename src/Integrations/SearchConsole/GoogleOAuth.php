@@ -17,8 +17,9 @@ class GoogleOAuth {
 	const OPTION_CLIENT     = 'citeoryx_gsc_client';
 	const TOKEN_KEY         = 'gsc_tokens';
 	const CLIENT_SECRET_KEY = 'gsc_client_secret';
-	const TRANSIENT_STATE   = 'citeoryx_gsc_oauth_state';
-	const REDIRECT_ACTION   = 'citeoryx_gsc_callback';
+	const TRANSIENT_STATE             = 'citeoryx_gsc_oauth_state';
+	const TRANSIENT_CONNECTION_RESULT = 'citeoryx_gsc_connection_result';
+	const REDIRECT_ACTION             = 'citeoryx_gsc_callback';
 
 	const AUTH_URL  = 'https://accounts.google.com/o/oauth2/v2/auth';
 	const TOKEN_URL = 'https://oauth2.googleapis.com/token';
@@ -63,11 +64,14 @@ class GoogleOAuth {
 	 *
 	 * @param string $client_id     Client ID.
 	 * @param string $client_secret Client secret.
-	 * @return void
+	 * @return bool
 	 */
-	public function save_client( string $client_id, string $client_secret ): void {
-		update_option( self::OPTION_CLIENT, array( 'client_id' => sanitize_text_field( $client_id ) ) );
-		( new KeyStore() )->set( self::CLIENT_SECRET_KEY, $client_secret );
+	public function save_client( string $client_id, string $client_secret ): bool {
+		if ( ! ( new KeyStore() )->set( self::CLIENT_SECRET_KEY, $client_secret ) ) {
+			return false;
+		}
+		update_option( self::OPTION_CLIENT, array( 'client_id' => sanitize_text_field( $client_id ) ), false );
+		return true;
 	}
 
 	/**
@@ -81,8 +85,14 @@ class GoogleOAuth {
 			return null;
 		}
 
-		$state = wp_generate_uuid4();
-		set_transient( $this->state_transient_key(), $state, 300 );
+		$state_key = $this->state_transient_key();
+		$existing  = get_transient( $state_key );
+		if ( is_string( $existing ) && '' !== $existing ) {
+			$state = $existing;
+		} else {
+			$state = wp_generate_uuid4();
+			set_transient( $state_key, $state, 300 );
+		}
 
 		return add_query_arg(
 			array(
@@ -110,11 +120,6 @@ class GoogleOAuth {
 		$saved_state = get_transient( $state_key );
 		delete_transient( $state_key );
 
-		if ( ! $saved_state && self::TRANSIENT_STATE !== $state_key ) {
-			$saved_state = get_transient( self::TRANSIENT_STATE );
-			delete_transient( self::TRANSIENT_STATE );
-		}
-
 		if ( ! is_string( $saved_state ) || '' === $saved_state || ! hash_equals( $saved_state, $state ) ) {
 			return false;
 		}
@@ -127,14 +132,16 @@ class GoogleOAuth {
 		$response = wp_safe_remote_post(
 			self::TOKEN_URL,
 			array(
-				'body'    => array(
+				'body'                => array(
 					'code'          => $code,
 					'client_id'     => $client['client_id'],
 					'client_secret' => $client['client_secret'],
 					'redirect_uri'  => $this->get_redirect_uri(),
 					'grant_type'    => 'authorization_code',
 				),
-				'timeout' => 15,
+				'timeout'             => 15,
+				'redirection'         => 0,
+				'limit_response_size' => MB_IN_BYTES,
 			)
 		);
 
@@ -153,8 +160,7 @@ class GoogleOAuth {
 			'expires_at'    => time() + ( (int) ( $body['expires_in'] ?? 3600 ) ),
 		);
 
-		( new KeyStore() )->set( self::TOKEN_KEY, wp_json_encode( $tokens ) );
-		return true;
+		return ( new KeyStore() )->set( self::TOKEN_KEY, (string) wp_json_encode( $tokens ) );
 	}
 
 	/**
@@ -180,13 +186,15 @@ class GoogleOAuth {
 		$response = wp_safe_remote_post(
 			self::TOKEN_URL,
 			array(
-				'body'    => array(
+				'body'                => array(
 					'refresh_token' => $tokens['refresh_token'],
 					'client_id'     => $client['client_id'],
 					'client_secret' => $client['client_secret'],
 					'grant_type'    => 'refresh_token',
 				),
-				'timeout' => 15,
+				'timeout'             => 15,
+				'redirection'         => 0,
+				'limit_response_size' => MB_IN_BYTES,
 			)
 		);
 
@@ -204,9 +212,7 @@ class GoogleOAuth {
 			$tokens['refresh_token'] = $body['refresh_token'];
 		}
 		$tokens['expires_at'] = time() + ( (int) ( $body['expires_in'] ?? 3600 ) );
-		( new KeyStore() )->set( self::TOKEN_KEY, wp_json_encode( $tokens ) );
-
-		return true;
+		return ( new KeyStore() )->set( self::TOKEN_KEY, (string) wp_json_encode( $tokens ) );
 	}
 
 	/**
@@ -238,6 +244,16 @@ class GoogleOAuth {
 	 */
 	public function get_redirect_uri(): string {
 		return admin_url( 'admin.php?page=citeoryx-dashboard&action=' . self::REDIRECT_ACTION );
+	}
+
+	/**
+	 * Build a per-user transient key for OAuth callback connection feedback.
+	 *
+	 * @return string
+	 */
+	public static function connection_result_transient_key(): string {
+		$user_id = get_current_user_id();
+		return $user_id > 0 ? self::TRANSIENT_CONNECTION_RESULT . '_' . $user_id : self::TRANSIENT_CONNECTION_RESULT;
 	}
 
 	/**

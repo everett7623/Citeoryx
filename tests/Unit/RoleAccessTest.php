@@ -105,6 +105,53 @@ class RoleAccessTest extends WP_UnitTestCase {
 		$this->assertTrue( $controller->item_permissions_check( $this->item_request( $foreign->id ) ) );
 	}
 
+	public function test_author_cannot_modify_orphaned_issue_or_assign_other_users(): void {
+		$author_id = self::factory()->user->create( array( 'role' => 'author' ) );
+		$admin_id  = self::factory()->user->create( array( 'role' => 'administrator' ) );
+		$own       = $this->create_content( $author_id, 'author-assign-guard' );
+		$own_issue = $this->create_issue( $own->id );
+		$orphan    = $this->create_issue( 999999 );
+		wp_set_current_user( $author_id );
+
+		$controller = new IssuesController( new Container() );
+		$this->assertFalse( $controller->manage_permissions_check( $this->item_request( $orphan->id ) ) );
+
+		$patch = new WP_REST_Request( 'PATCH', '/citeoryx/v1/issues/' . $own_issue->id );
+		$patch->set_param( 'id', $own_issue->id );
+		$patch->set_header( 'content-type', 'application/json' );
+		$patch->set_body( wp_json_encode( array( 'assigned_user_id' => $admin_id ) ) );
+
+		$response = $controller->update_issue( $patch );
+		$this->assertSame( 403, $response->get_status() );
+	}
+
+	public function test_rest_routes_enforce_role_matrix_via_rest_server(): void {
+		$subscriber_id  = self::factory()->user->create( array( 'role' => 'subscriber' ) );
+		$contributor_id = self::factory()->user->create( array( 'role' => 'contributor' ) );
+		$author_id      = self::factory()->user->create( array( 'role' => 'author' ) );
+
+		$restricted_routes = array(
+			array( 'GET', '/citeoryx/v1/settings' ),
+			array( 'GET', '/citeoryx/v1/integrations/ai' ),
+			array( 'POST', '/citeoryx/v1/scans' ),
+			array( 'GET', '/citeoryx/v1/reports/summary' ),
+		);
+
+		foreach ( array( 0, $subscriber_id, $contributor_id, $author_id ) as $user_id ) {
+			wp_set_current_user( $user_id );
+			foreach ( $restricted_routes as $route ) {
+				$request  = new WP_REST_Request( $route[0], $route[1] );
+				$response = rest_do_request( $request );
+				$expected = 0 === $user_id ? 401 : 403;
+				$this->assertSame(
+					$expected,
+					$response->get_status(),
+					"Unexpected status for user {$user_id} on {$route[0]} {$route[1]}"
+				);
+			}
+		}
+	}
+
 	private function create_content( int $author_id, string $slug ): ContentItem {
 		$post_id             = self::factory()->post->create(
 			array(

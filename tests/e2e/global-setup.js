@@ -13,7 +13,10 @@ const authFile = path.resolve(
 );
 
 module.exports = async ( config ) => {
-	runWp( [ 'plugin', 'activate', 'Citeoryx' ] );
+	const pluginDirName = path.basename(
+		path.resolve( __dirname, '..', '..' )
+	);
+	runWp( [ 'plugin', 'activate', pluginDirName ] );
 	fs.mkdirSync( path.dirname( authFile ), { recursive: true } );
 	const browser = await chromium.launch();
 	const page = await browser.newPage();

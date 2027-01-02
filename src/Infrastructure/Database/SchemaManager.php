@@ -25,7 +25,7 @@ class SchemaManager {
 		$charset_collate = $wpdb->get_charset_collate();
 		$prefix          = $wpdb->prefix;
 
-		$sql_content_items = "CREATE TABLE IF NOT EXISTS {$prefix}cx_content_items (
+		$sql_content_items = "CREATE TABLE {$prefix}cx_content_items (
 			id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
 			object_id BIGINT UNSIGNED NULL,
 			object_type VARCHAR(50) NOT NULL,
@@ -55,7 +55,7 @@ class SchemaManager {
 			KEY idx_review_reference (last_reviewed_at, modified_at, published_at, created_at)
 		) {$charset_collate};";
 
-		$sql_metrics_daily = "CREATE TABLE IF NOT EXISTS {$prefix}cx_metrics_daily (
+		$sql_metrics_daily = "CREATE TABLE {$prefix}cx_metrics_daily (
 			id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
 			content_id BIGINT UNSIGNED NOT NULL,
 			metric_date DATE NOT NULL,
@@ -74,14 +74,14 @@ class SchemaManager {
 			KEY idx_content (content_id)
 		) {$charset_collate};";
 
-		$sql_query_pages = "CREATE TABLE IF NOT EXISTS {$prefix}cx_query_pages (
+		$sql_query_pages = "CREATE TABLE {$prefix}cx_query_pages (
 			id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
 			content_id BIGINT UNSIGNED NOT NULL,
 			source VARCHAR(30) NOT NULL DEFAULT 'unknown',
 			query_text VARCHAR(500) NOT NULL,
 			query_hash CHAR(32) NOT NULL,
-			country_code VARCHAR(8) NULL,
-			device VARCHAR(20) NULL,
+			country_code VARCHAR(8) NOT NULL DEFAULT '',
+			device VARCHAR(20) NOT NULL DEFAULT '',
 			period_start DATE NOT NULL,
 			period_end DATE NOT NULL,
 			impressions DECIMAL(14,2) NULL,
@@ -99,7 +99,7 @@ class SchemaManager {
 			KEY idx_topic (topic_id)
 		) {$charset_collate};";
 
-		$sql_issues = "CREATE TABLE IF NOT EXISTS {$prefix}cx_issues (
+		$sql_issues = "CREATE TABLE {$prefix}cx_issues (
 			id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
 			content_id BIGINT UNSIGNED NULL,
 			issue_code VARCHAR(100) NOT NULL,
@@ -120,13 +120,14 @@ class SchemaManager {
 			assigned_user_id BIGINT UNSIGNED NULL,
 			PRIMARY KEY (id),
 			KEY idx_content_status (content_id, status),
+			KEY idx_content_code (content_id, issue_code),
 			KEY idx_issue_code (issue_code),
 			KEY idx_priority (priority_score),
 			KEY idx_category (category),
 			KEY idx_alert (status, severity, priority_score)
 		) {$charset_collate};";
 
-		$sql_links = "CREATE TABLE IF NOT EXISTS {$prefix}cx_links (
+		$sql_links = "CREATE TABLE {$prefix}cx_links (
 			id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
 			source_content_id BIGINT UNSIGNED NOT NULL,
 			target_content_id BIGINT UNSIGNED NULL,
@@ -148,7 +149,7 @@ class SchemaManager {
 			KEY idx_http_status (http_status)
 		) {$charset_collate};";
 
-		$sql_scan_runs = "CREATE TABLE IF NOT EXISTS {$prefix}cx_scan_runs (
+		$sql_scan_runs = "CREATE TABLE {$prefix}cx_scan_runs (
 			id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
 			scan_type VARCHAR(50) NOT NULL,
 			status VARCHAR(20) NOT NULL,
@@ -166,7 +167,7 @@ class SchemaManager {
 			KEY idx_started (started_at)
 		) {$charset_collate};";
 
-		$sql_ai_prompt_runs = "CREATE TABLE IF NOT EXISTS {$prefix}cx_ai_prompt_runs (
+		$sql_ai_prompt_runs = "CREATE TABLE {$prefix}cx_ai_prompt_runs (
 			id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
 			prompt_set_id BIGINT UNSIGNED NOT NULL,
 			provider VARCHAR(50) NOT NULL,
@@ -206,7 +207,7 @@ class SchemaManager {
 		$current = get_option( 'citeoryx_db_version', '0' );
 		if ( version_compare( $current, CITEORYX_DB_VERSION, '<' ) ) {
 			$this->install();
-			update_option( 'citeoryx_db_version', CITEORYX_DB_VERSION );
+			update_option( 'citeoryx_db_version', CITEORYX_DB_VERSION, true );
 		}
 	}
 }

@@ -46,21 +46,56 @@ class MetricsRepository {
 	public function save( int $content_id, string $date, string $source, array $metrics ): int {
 		global $wpdb;
 
-		$data = array(
-			'content_id'   => $content_id,
-			'metric_date'  => $date,
-			'source'       => $source,
-			'impressions'  => $metrics['impressions'] ?? null,
-			'clicks'       => $metrics['clicks'] ?? null,
-			'ctr'          => $metrics['ctr'] ?? null,
-			'position_avg' => $metrics['position_avg'] ?? null,
-			'sessions'     => $metrics['sessions'] ?? null,
-			'conversions'  => $metrics['conversions'] ?? null,
-			'revenue'      => $metrics['revenue'] ?? null,
-			'extra_json'   => ! empty( $metrics['extra'] ) ? wp_json_encode( $metrics['extra'] ) : null,
+		$columns = array(
+			'content_id'   => array( '%d', $content_id ),
+			'metric_date'  => array( '%s', $date ),
+			'source'       => array( '%s', $source ),
+			'impressions'  => array( '%f', $metrics['impressions'] ?? null ),
+			'clicks'       => array( '%f', $metrics['clicks'] ?? null ),
+			'ctr'          => array( '%f', $metrics['ctr'] ?? null ),
+			'position_avg' => array( '%f', $metrics['position_avg'] ?? null ),
+			'sessions'     => array( '%f', $metrics['sessions'] ?? null ),
+			'conversions'  => array( '%f', $metrics['conversions'] ?? null ),
+			'revenue'      => array( '%f', $metrics['revenue'] ?? null ),
+			'extra_json'   => array( '%s', ! empty( $metrics['extra'] ) ? wp_json_encode( $metrics['extra'] ) : null ),
 		);
 
-		$existing = $wpdb->get_var( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		$placeholders = array();
+		$params       = array( $this->table() );
+		foreach ( $columns as $spec ) {
+			if ( null === $spec[1] ) {
+				$placeholders[] = 'NULL';
+			} else {
+				$placeholders[] = $spec[0];
+				$params[]       = $spec[1];
+			}
+		}
+
+		$values_sql = implode( ', ', $placeholders );
+		$sql        = "INSERT INTO %i (content_id, metric_date, source, impressions, clicks, ctr, position_avg, sessions, conversions, revenue, extra_json)
+			VALUES ({$values_sql})
+			ON DUPLICATE KEY UPDATE
+				impressions = VALUES(impressions),
+				clicks = VALUES(clicks),
+				ctr = VALUES(ctr),
+				position_avg = VALUES(position_avg),
+				sessions = VALUES(sessions),
+				conversions = VALUES(conversions),
+				revenue = VALUES(revenue),
+				extra_json = VALUES(extra_json)";
+
+		// Values list uses only fixed tokens (%d/%s/%f/NULL).
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber,WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare
+		$wpdb->query( $wpdb->prepare( $sql, $params ) );
+		// phpcs:enable WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber,WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare
+		RestResponseCache::invalidate();
+
+		$insert_id = (int) $wpdb->insert_id;
+		if ( $insert_id > 0 ) {
+			return $insert_id;
+		}
+
+		return (int) $wpdb->get_var( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
 			$wpdb->prepare(
 				'SELECT id FROM %i WHERE content_id = %d AND metric_date = %s AND source = %s',
 				$this->table(),
@@ -69,31 +104,10 @@ class MetricsRepository {
 				$source
 			)
 		);
-
-		if ( $existing ) {
-			$wpdb->update( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
-				$this->table(),
-				$data,
-				array( 'id' => $existing ),
-				array( '%d', '%s', '%s', '%f', '%f', '%f', '%f', '%f', '%f', '%f', '%s' ),
-				array( '%d' )
-			);
-			RestResponseCache::invalidate();
-			return (int) $existing;
-		}
-
-		$wpdb->insert( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
-			$this->table(),
-			$data,
-			array( '%d', '%s', '%s', '%f', '%f', '%f', '%f', '%f', '%f', '%f', '%s' )
-		);
-		RestResponseCache::invalidate();
-
-		return (int) $wpdb->insert_id;
 	}
 
 	/**
-	 * Save daily query, country, and device snapshots for a content item.
+	 * Save daily query, country, and device snapshots for a content item using atomic batch upsert.
 	 *
 	 * @param int                              $content_id Content ID.
 	 * @param string                           $source Provider source.
@@ -105,20 +119,24 @@ class MetricsRepository {
 	public function save_query_pages( int $content_id, string $source, string $period_start, string $period_end, array $rows ): int {
 		global $wpdb;
 
-		$saved = 0;
+		$normalized_source = sanitize_key( $source );
+		$prepared_rows     = array();
 		foreach ( $rows as $row ) {
 			$query = sanitize_text_field( (string) ( $row['query'] ?? '' ) );
 			if ( '' === $query ) {
 				continue;
 			}
 
-			$country     = strtolower( substr( sanitize_text_field( (string) ( $row['country'] ?? '' ) ), 0, 8 ) );
-			$device      = strtolower( substr( sanitize_key( (string) ( $row['device'] ?? '' ) ), 0, 20 ) );
-			$impressions = (float) ( $row['impressions'] ?? 0 );
-			$clicks      = (float) ( $row['clicks'] ?? 0 );
-			$data        = array(
+			$country      = strtolower( substr( sanitize_text_field( (string) ( $row['country'] ?? '' ) ), 0, 8 ) );
+			$device       = strtolower( substr( sanitize_key( (string) ( $row['device'] ?? '' ) ), 0, 20 ) );
+			$impressions  = (float) ( $row['impressions'] ?? 0 );
+			$clicks       = (float) ( $row['clicks'] ?? 0 );
+			$raw_position = $row['position'] ?? $row['position_avg'] ?? null;
+			$position     = is_numeric( $raw_position ) && (float) $raw_position > 0 ? (float) $raw_position : null;
+
+			$prepared_rows[] = array(
 				'content_id'   => $content_id,
-				'source'       => sanitize_key( $source ),
+				'source'       => $normalized_source,
 				'query_text'   => $this->truncate_text( $query, 500 ),
 				'query_hash'   => $this->query_hash( $query ),
 				'country_code' => $country,
@@ -128,43 +146,53 @@ class MetricsRepository {
 				'impressions'  => $impressions,
 				'clicks'       => $clicks,
 				'ctr'          => $impressions > 0 ? $clicks / $impressions : 0.0,
-				'position_avg' => (float) ( $row['position'] ?? $row['position_avg'] ?? 0 ),
+				'position_avg' => $position,
 			);
+		}
 
-			$existing = $wpdb->get_var( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
-				$wpdb->prepare(
-					'SELECT id FROM %i WHERE content_id = %d AND source = %s AND query_hash = %s AND country_code = %s AND device = %s AND period_start = %s AND period_end = %s',
-					$this->query_table(),
-					$content_id,
-					$data['source'],
-					$data['query_hash'],
-					$country,
-					$device,
-					$period_start,
-					$period_end
-				)
-			);
+		if ( empty( $prepared_rows ) ) {
+			return 0;
+		}
 
-			$formats = array( '%d', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%f', '%f', '%f', '%f' );
-			if ( $existing ) {
-				$wpdb->update( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
-					$this->query_table(),
-					$data,
-					array( 'id' => (int) $existing ),
-					$formats,
-					array( '%d' )
-				);
-				++$saved;
-				continue;
+		$saved = 0;
+		foreach ( array_chunk( $prepared_rows, 100 ) as $chunk ) {
+			$row_sql = array();
+			$params  = array( $this->query_table() );
+			foreach ( $chunk as $item ) {
+				$pos_token = null === $item['position_avg'] ? 'NULL' : '%f';
+				$row_sql[] = "(%d, %s, %s, %s, %s, %s, %s, %s, %f, %f, %f, {$pos_token})";
+				$params[]  = $item['content_id'];
+				$params[]  = $item['source'];
+				$params[]  = $item['query_text'];
+				$params[]  = $item['query_hash'];
+				$params[]  = $item['country_code'];
+				$params[]  = $item['device'];
+				$params[]  = $item['period_start'];
+				$params[]  = $item['period_end'];
+				$params[]  = $item['impressions'];
+				$params[]  = $item['clicks'];
+				$params[]  = $item['ctr'];
+				if ( null !== $item['position_avg'] ) {
+					$params[] = $item['position_avg'];
+				}
 			}
 
-			$inserted = $wpdb->insert( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
-				$this->query_table(),
-				$data,
-				$formats
-			);
-			if ( false !== $inserted ) {
-				++$saved;
+			$values_sql = implode( ', ', $row_sql );
+			$sql        = "INSERT INTO %i (content_id, source, query_text, query_hash, country_code, device, period_start, period_end, impressions, clicks, ctr, position_avg)
+				VALUES {$values_sql}
+				ON DUPLICATE KEY UPDATE
+					query_text = VALUES(query_text),
+					impressions = VALUES(impressions),
+					clicks = VALUES(clicks),
+					ctr = VALUES(ctr),
+					position_avg = VALUES(position_avg)";
+
+			// Chunked upsert uses fixed placeholders (%d/%s/%f/NULL).
+			// phpcs:disable WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber,WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare
+			$result = $wpdb->query( $wpdb->prepare( $sql, $params ) );
+			// phpcs:enable WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber,WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare
+			if ( false !== $result ) {
+				$saved += count( $chunk );
 			}
 		}
 
@@ -211,13 +239,14 @@ class MetricsRepository {
 	public function get_recent( int $content_id, string $source, int $days = 28 ): array {
 		global $wpdb;
 
-		$rows = $wpdb->get_results( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		$cutoff = $this->utc_window_start( $days );
+		$rows   = $wpdb->get_results( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
 			$wpdb->prepare(
-				'SELECT * FROM %i WHERE content_id = %d AND source = %s AND metric_date >= DATE_SUB(CURDATE(), INTERVAL %d DAY) ORDER BY metric_date DESC',
+				'SELECT * FROM %i WHERE content_id = %d AND source = %s AND metric_date >= %s ORDER BY metric_date DESC',
 				$this->table(),
 				$content_id,
 				$source,
-				$days
+				$cutoff
 			),
 			ARRAY_A
 		);
@@ -236,18 +265,63 @@ class MetricsRepository {
 	public function aggregate( int $content_id, string $source, int $days = 28 ): array {
 		global $wpdb;
 
-		$row = $wpdb->get_row( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		$cutoff = $this->utc_window_start( $days );
+		$row    = $wpdb->get_row( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
 			$wpdb->prepare(
-				'SELECT SUM(impressions) as impressions, SUM(clicks) as clicks, AVG(position_avg) as position_avg FROM %i WHERE content_id = %d AND source = %s AND metric_date >= DATE_SUB(CURDATE(), INTERVAL %d DAY)',
+				'SELECT SUM(impressions) AS impressions, SUM(clicks) AS clicks, SUM(position_avg * impressions) AS position_weight FROM %i WHERE content_id = %d AND source = %s AND metric_date >= %s',
 				$this->table(),
 				$content_id,
 				$source,
-				$days
+				$cutoff
 			),
 			ARRAY_A
 		);
 
-		return $this->normalize_aggregate( is_array( $row ) ? $row : array() );
+		$aggregate                 = $this->normalize_aggregate( is_array( $row ) ? $row : array() );
+		$impressions               = (float) ( $row['impressions'] ?? 0 );
+		$aggregate['position_avg'] = $impressions > 0 && isset( $row['position_weight'] )
+			? (float) $row['position_weight'] / $impressions
+			: null;
+
+		return $aggregate;
+	}
+
+	/**
+	 * Aggregate recent search performance across all connected sources for scoring.
+	 *
+	 * @param int $content_id Content ID.
+	 * @param int $days       Lookback window in days.
+	 * @return array{has_data: bool, impressions: float, clicks: float, days_with_data: int}|null
+	 */
+	public function aggregate_recent_all_sources( int $content_id, int $days = 28 ): ?array {
+		global $wpdb;
+
+		if ( $content_id <= 0 ) {
+			return null;
+		}
+
+		$cutoff = $this->utc_window_start( $days );
+		$row    = $wpdb->get_row( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+			$wpdb->prepare(
+				'SELECT SUM(impressions) AS impressions, SUM(clicks) AS clicks, COUNT(DISTINCT metric_date) AS days_with_data FROM %i WHERE content_id = %d AND metric_date >= %s',
+				$this->table(),
+				$content_id,
+				$cutoff
+			),
+			ARRAY_A
+		);
+
+		$days_with_data = (int) ( $row['days_with_data'] ?? 0 );
+		if ( $days_with_data <= 0 ) {
+			return null;
+		}
+
+		return array(
+			'has_data'       => true,
+			'impressions'    => (float) ( $row['impressions'] ?? 0 ),
+			'clicks'         => (float) ( $row['clicks'] ?? 0 ),
+			'days_with_data' => $days_with_data,
+		);
 	}
 
 	/**
@@ -292,11 +366,12 @@ class MetricsRepository {
 	public function aggregate_site( int $days = 28 ): array {
 		global $wpdb;
 
-		$row = $wpdb->get_row( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		$cutoff = $this->utc_window_start( $days );
+		$row    = $wpdb->get_row( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
 			$wpdb->prepare(
-				'SELECT SUM(impressions) AS impressions, SUM(clicks) AS clicks, SUM(position_avg * impressions) AS position_weight, MAX(metric_date) AS last_imported_date FROM %i WHERE metric_date >= DATE_SUB(CURDATE(), INTERVAL %d DAY)',
+				'SELECT SUM(impressions) AS impressions, SUM(clicks) AS clicks, SUM(position_avg * impressions) AS position_weight, MAX(metric_date) AS last_imported_date FROM %i WHERE metric_date >= %s',
 				$this->table(),
-				$days
+				$cutoff
 			),
 			ARRAY_A
 		);
@@ -320,11 +395,12 @@ class MetricsRepository {
 	public function get_site_history( int $days = 28 ): array {
 		global $wpdb;
 
-		$rows = $wpdb->get_results( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		$cutoff = $this->utc_window_start( $days );
+		$rows   = $wpdb->get_results( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
 			$wpdb->prepare(
-				'SELECT metric_date, SUM(impressions) AS impressions, SUM(clicks) AS clicks, SUM(position_avg * impressions) AS position_weight FROM %i WHERE metric_date >= DATE_SUB(CURDATE(), INTERVAL %d DAY) GROUP BY metric_date ORDER BY metric_date ASC',
+				'SELECT metric_date, SUM(impressions) AS impressions, SUM(clicks) AS clicks, SUM(position_avg * impressions) AS position_weight FROM %i WHERE metric_date >= %s GROUP BY metric_date ORDER BY metric_date ASC',
 				$this->table(),
-				$days
+				$cutoff
 			),
 			ARRAY_A
 		);
@@ -343,7 +419,7 @@ class MetricsRepository {
 	}
 
 	/**
-	 * Aggregate query, country, and device snapshots over a period.
+	 * Aggregate query, country, and device snapshots over a period using dedicated SQL groupings.
 	 *
 	 * @param int $days Days.
 	 * @return array<string, array<int, array<string, mixed>>>
@@ -351,38 +427,81 @@ class MetricsRepository {
 	public function aggregate_query_dimensions( int $days = 28 ): array {
 		global $wpdb;
 
-		$rows = $wpdb->get_results( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		$cutoff = $this->utc_window_start( $days );
+
+		$query_rows = $wpdb->get_results( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
 			$wpdb->prepare(
-				'SELECT source, query_text, query_hash, country_code, device, SUM(impressions) AS impressions, SUM(clicks) AS clicks, SUM(position_avg * impressions) AS position_weight FROM %i WHERE period_end >= DATE_SUB(CURDATE(), INTERVAL %d DAY) GROUP BY source, query_text, query_hash, country_code, device ORDER BY impressions DESC LIMIT 2000',
+				'SELECT source, MAX(query_text) AS label, SUM(impressions) AS impressions, SUM(clicks) AS clicks, SUM(CASE WHEN position_avg IS NOT NULL AND position_avg > 0 THEN position_avg * impressions ELSE 0 END) AS position_weight, SUM(CASE WHEN position_avg IS NOT NULL AND position_avg > 0 THEN impressions ELSE 0 END) AS position_impressions FROM %i WHERE period_end >= %s GROUP BY source, query_hash ORDER BY impressions DESC LIMIT 20',
 				$this->query_table(),
-				$days
+				$cutoff
 			),
 			ARRAY_A
 		);
 
-		$queries   = array();
-		$countries = array();
-		$devices   = array();
-		foreach ( $rows ?: array() as $row ) {
-			$this->add_dimension_value(
-				$queries,
-				(string) $row['source'] . ':' . (string) $row['query_hash'],
-				(string) $row['query_text'],
-				$row,
-				(string) $row['source']
-			);
-			if ( ! empty( $row['country_code'] ) ) {
-				$this->add_dimension_value( $countries, (string) $row['country_code'], strtoupper( (string) $row['country_code'] ), $row );
-			}
-			if ( ! empty( $row['device'] ) ) {
-				$this->add_dimension_value( $devices, (string) $row['device'], (string) $row['device'], $row );
-			}
-		}
+		$country_rows = $wpdb->get_results( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+			$wpdb->prepare(
+				"SELECT UPPER(country_code) AS label, SUM(impressions) AS impressions, SUM(clicks) AS clicks, SUM(CASE WHEN position_avg IS NOT NULL AND position_avg > 0 THEN position_avg * impressions ELSE 0 END) AS position_weight, SUM(CASE WHEN position_avg IS NOT NULL AND position_avg > 0 THEN impressions ELSE 0 END) AS position_impressions FROM %i WHERE period_end >= %s AND country_code <> '' GROUP BY country_code ORDER BY impressions DESC LIMIT 20",
+				$this->query_table(),
+				$cutoff
+			),
+			ARRAY_A
+		);
+
+		$device_rows = $wpdb->get_results( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+			$wpdb->prepare(
+				"SELECT device AS label, SUM(impressions) AS impressions, SUM(clicks) AS clicks, SUM(CASE WHEN position_avg IS NOT NULL AND position_avg > 0 THEN position_avg * impressions ELSE 0 END) AS position_weight, SUM(CASE WHEN position_avg IS NOT NULL AND position_avg > 0 THEN impressions ELSE 0 END) AS position_impressions FROM %i WHERE period_end >= %s AND device <> '' GROUP BY device ORDER BY impressions DESC LIMIT 20",
+				$this->query_table(),
+				$cutoff
+			),
+			ARRAY_A
+		);
 
 		return array(
-			'queries'   => $this->finalize_dimensions( $queries, 20 ),
-			'countries' => $this->finalize_dimensions( $countries, 20 ),
-			'devices'   => $this->finalize_dimensions( $devices, 20 ),
+			'queries'   => $this->format_dimension_rows( $query_rows ?: array(), true ),
+			'countries' => $this->format_dimension_rows( $country_rows ?: array(), false ),
+			'devices'   => $this->format_dimension_rows( $device_rows ?: array(), false ),
+		);
+	}
+
+	/**
+	 * Compute the UTC inclusive start date for a lookback window.
+	 *
+	 * @param int $days Number of days.
+	 * @return string
+	 */
+	private function utc_window_start( int $days ): string {
+		$days = max( 1, $days );
+		return gmdate( 'Y-m-d', time() - ( DAY_IN_SECONDS * ( $days - 1 ) ) );
+	}
+
+	/**
+	 * Format SQL-aggregated dimension rows into the API contract.
+	 *
+	 * @param array<int, array<string, mixed>> $rows           SQL rows.
+	 * @param bool                             $include_source Whether to attach provider source.
+	 * @return array<int, array<string, mixed>>
+	 */
+	private function format_dimension_rows( array $rows, bool $include_source ): array {
+		return array_map(
+			static function ( array $row ) use ( $include_source ): array {
+				$impressions          = (float) ( $row['impressions'] ?? 0 );
+				$clicks               = (float) ( $row['clicks'] ?? 0 );
+				$position_impressions = (float) ( $row['position_impressions'] ?? 0 );
+				$item                 = array(
+					'label'        => (string) ( $row['label'] ?? '' ),
+					'impressions'  => $impressions,
+					'clicks'       => $clicks,
+					'ctr'          => $impressions > 0 ? $clicks / $impressions : 0.0,
+					'position_avg' => $position_impressions > 0
+						? (float) ( $row['position_weight'] ?? 0 ) / $position_impressions
+						: null,
+				);
+				if ( $include_source ) {
+					$item['source'] = (string) ( $row['source'] ?? '' );
+				}
+				return $item;
+			},
+			$rows
 		);
 	}
 
@@ -418,64 +537,5 @@ class MetricsRepository {
 	 */
 	private function truncate_text( string $value, int $length ): string {
 		return function_exists( 'mb_substr' ) ? mb_substr( $value, 0, $length ) : substr( $value, 0, $length );
-	}
-
-	/**
-	 * Add one database row to an aggregate bucket.
-	 *
-	 * @param array<string, array<string, mixed>> $buckets Buckets.
-	 * @param string                              $key Bucket key.
-	 * @param string                              $label Display label.
-	 * @param array<string, mixed>                $row Database row.
-	 * @param string|null                         $source Optional provider source.
-	 * @return void
-	 */
-	private function add_dimension_value( array &$buckets, string $key, string $label, array $row, ?string $source = null ): void {
-		if ( ! isset( $buckets[ $key ] ) ) {
-			$buckets[ $key ] = array(
-				'label'           => $label,
-				'impressions'     => 0.0,
-				'clicks'          => 0.0,
-				'position_weight' => 0.0,
-			);
-			if ( $source ) {
-				$buckets[ $key ]['source'] = $source;
-			}
-		}
-
-		$buckets[ $key ]['impressions']     += (float) ( $row['impressions'] ?? 0 );
-		$buckets[ $key ]['clicks']          += (float) ( $row['clicks'] ?? 0 );
-		$buckets[ $key ]['position_weight'] += (float) ( $row['position_weight'] ?? 0 );
-	}
-
-	/**
-	 * Normalize and sort aggregate buckets.
-	 *
-	 * @param array<string, array<string, mixed>> $buckets Buckets.
-	 * @param int                                 $limit Result limit.
-	 * @return array<int, array<string, mixed>>
-	 */
-	private function finalize_dimensions( array $buckets, int $limit ): array {
-		$items = array_values(
-			array_map(
-				static function ( array $item ): array {
-					$impressions          = (float) $item['impressions'];
-					$clicks               = (float) $item['clicks'];
-					$item['ctr']          = $impressions > 0 ? $clicks / $impressions : 0.0;
-					$item['position_avg'] = $impressions > 0
-						? (float) $item['position_weight'] / $impressions
-						: null;
-					unset( $item['position_weight'] );
-					return $item;
-				},
-				$buckets
-			)
-		);
-
-		usort(
-			$items,
-			static fn ( array $left, array $right ): int => $right['impressions'] <=> $left['impressions']
-		);
-		return array_slice( $items, 0, $limit );
 	}
 }

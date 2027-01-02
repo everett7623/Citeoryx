@@ -26,15 +26,16 @@ class LinkChecker {
 	/**
 	 * Check a batch of external links.
 	 *
-	 * @param int $limit Number of links to check.
+	 * @param int $limit    Number of links to check.
 	 * @param int $after_id Exclusive link ID cursor.
 	 * @return array{checked: int, broken: int, last_id: int}
 	 */
 	public function check_batch( int $limit = 50, int $after_id = 0 ): array {
-		$links   = $this->link_repo->get_for_status_check( $limit, $after_id );
-		$checked = 0;
-		$broken  = 0;
-		$last_id = $after_id;
+		$links         = $this->link_repo->get_for_status_check( $limit, $after_id );
+		$checked       = 0;
+		$broken        = 0;
+		$last_id       = $after_id;
+		$checked_cache = array();
 
 		foreach ( $links as $link ) {
 			$last_id = max( $last_id, (int) $link->id );
@@ -42,15 +43,34 @@ class LinkChecker {
 				continue;
 			}
 
-			$response = $this->http->head( $link->target_url, array( 'timeout' => 15 ) );
+			$cache_key = $link->target_url_hash ?: md5( $link->target_url );
+			if ( isset( $checked_cache[ $cache_key ] ) ) {
+				$status = $checked_cache[ $cache_key ]['status'];
+				$error  = $checked_cache[ $cache_key ]['error'];
+			} else {
+				$response = $this->http->head( $link->target_url, array( 'timeout' => 10 ) );
 
-			if ( ! $response['success'] ) {
-				// Some hosts reject HEAD while serving the same URL over GET.
-				$response = $this->http->get( $link->target_url, array( 'timeout' => 15 ) );
+				// Only fall back to a bounded GET when the server explicitly rejects HEAD.
+				if ( ! $response['success'] && in_array( (int) $response['code'], array( 400, 403, 405, 501 ), true ) ) {
+					$response = $this->http->get(
+						$link->target_url,
+						array(
+							'timeout'             => 10,
+							'limit_response_size' => 8192,
+						)
+					);
+				}
+
+				$status                      = $response['code'] ?: 0;
+				$error                       = $response['error'] ?? '';
+				$checked_cache[ $cache_key ] = array(
+					'status' => $status,
+					'error'  => $error,
+				);
+
+				// Be polite to external hosts.
+				usleep( 200000 ); // 0.2s.
 			}
-
-			$status = $response['code'] ?: 0;
-			$error  = $response['error'] ?? '';
 
 			$this->link_repo->update_status( $link->id, $status, $error );
 			++$checked;
@@ -58,9 +78,6 @@ class LinkChecker {
 			if ( $status >= 400 || 0 === $status ) {
 				++$broken;
 			}
-
-			// Be polite to external hosts.
-			usleep( 200000 ); // 0.2s
 		}
 
 		return array(

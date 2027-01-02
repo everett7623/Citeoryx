@@ -17,6 +17,7 @@ import {
 	getRevisionChanges,
 } from '../optimizerRevision';
 import RevisionDiffPreview from './RevisionDiffPreview';
+import { safeHttpUrl } from '../safeUrl';
 
 const workflowMessage = ( state ) => {
 	const messages = {
@@ -213,6 +214,8 @@ const RevisionWorkflowStatus = ( {
 		return null;
 	}
 
+	const compareUrl = safeHttpUrl( workflow.revision?.compare_url );
+
 	return (
 		<div className="citeoryx-revision-workflow">
 			<Notice
@@ -221,10 +224,10 @@ const RevisionWorkflowStatus = ( {
 			>
 				<strong>{ __( '优化闭环', 'citeoryx' ) }</strong>
 				{ `：${ workflowMessage( workflow.state ) }` }
-				{ workflow.revision?.compare_url && (
+				{ compareUrl && (
 					<>
 						{ ' ' }
-						<a href={ workflow.revision.compare_url }>
+						<a href={ compareUrl }>
 							{ __( '查看修订', 'citeoryx' ) }
 						</a>
 					</>
@@ -420,6 +423,8 @@ const OptimizerRevisionPanel = ( {
 			} );
 	};
 
+	const resultCompareUrl = safeHttpUrl( result?.compare_url );
+
 	return (
 		<Card>
 			<CardHeader>{ __( '创建安全修订', 'citeoryx' ) }</CardHeader>
@@ -453,9 +458,11 @@ const OptimizerRevisionPanel = ( {
 				{ result && (
 					<Notice status="success" isDismissible={ false }>
 						{ `${ resultMessage } ` }
-						<a href={ result.compare_url }>
-							{ __( '查看修订', 'citeoryx' ) }
-						</a>
+						{ resultCompareUrl && (
+							<a href={ resultCompareUrl }>
+								{ __( '查看修订', 'citeoryx' ) }
+							</a>
+						) }
 					</Notice>
 				) }
 				<TextControl

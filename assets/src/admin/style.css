@@ -301,23 +301,15 @@
 @media (max-width: 782px) {
 
 	/* WordPress 后台断点 */
-	.citeoryx-optimizer-workspace,
-	.citeoryx-optimizer__workspace {
+	.citeoryx-optimizer__workspace,
+	.citeoryx-integrations,
+	.citeoryx-calendar__grid {
 		grid-template-columns: 1fr;
 		gap: 16px;
 	}
 
-	.citeoryx-integrations-grid {
-		grid-template-columns: 1fr;
-	}
-
-	.citeoryx-report-stats,
 	.citeoryx-stat-grid {
 		grid-template-columns: repeat(2, 1fr);
-	}
-
-	.citeoryx-planning-calendar {
-		grid-template-columns: 1fr;
 	}
 
 	.citeoryx-filters {
@@ -336,14 +328,8 @@
 
 @media (max-width: 600px) {
 
-	.citeoryx-report-stats,
 	.citeoryx-stat-grid {
 		grid-template-columns: 1fr;
-	}
-
-	.citeoryx-issue-card,
-	.citeoryx-content-card {
-		padding: 12px;
 	}
 
 	.citeoryx-dashboard h2 {
@@ -351,7 +337,7 @@
 	}
 
 	/* 表格在小屏幕上可滚动 */
-	.wp-list-table {
+	.citeoryx-admin .wp-list-table {
 		display: block;
 		overflow-x: auto;
 	}

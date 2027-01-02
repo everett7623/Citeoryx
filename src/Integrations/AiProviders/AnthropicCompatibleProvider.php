@@ -33,7 +33,7 @@ class AnthropicCompatibleProvider extends AbstractAiProvider {
 	 * @return bool
 	 */
 	public function is_configured(): bool {
-		return parent::is_configured() && false !== wp_http_validate_url( $this->api_url );
+		return parent::is_configured() && AiProviderFactory::is_valid_base_url( $this->api_url );
 	}
 
 	/**

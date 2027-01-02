@@ -41,9 +41,12 @@ try {
 	foreach ($path in @('citeoryx.php', 'uninstall.php', 'readme.txt', 'LICENSE')) {
 		$files += Get-Item -LiteralPath (Join-Path $repo $path)
 	}
-	foreach ($path in @('src', 'assets\build')) {
-		$files += Get-ChildItem -LiteralPath (Join-Path $repo $path) -Recurse -File |
-			Where-Object { $_.Name -notmatch '\.sync-conflict-' }
+	foreach ($path in @('src', 'assets\build', 'languages')) {
+		$fullPath = Join-Path $repo $path
+		if ([System.IO.Directory]::Exists($fullPath)) {
+			$files += Get-ChildItem -LiteralPath $fullPath -Recurse -File |
+				Where-Object { $_.Name -notmatch '\.sync-conflict-' }
+		}
 	}
 
 	foreach ($file in ($files | Sort-Object FullName -Unique)) {

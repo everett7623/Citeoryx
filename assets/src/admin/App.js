@@ -78,6 +78,9 @@ const App = () => {
 	const initialTab = tabs.some( ( tab ) => tab.name === navigation.hash )
 		? navigation.hash
 		: tabs[ 0 ].name;
+	if ( selectedTabRef.current === null ) {
+		selectedTabRef.current = initialTab;
+	}
 
 	const tabNames = tabs.map( ( tab ) => tab.name ).join( ',' );
 	const tabsRef = useRef( tabs );

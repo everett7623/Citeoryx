@@ -175,8 +175,10 @@ class SettingsController extends BaseController {
 			}
 		}
 
-		if ( array_key_exists( 'data_retention_days', $settings ) && ! is_int( $settings['data_retention_days'] ) ) {
-			return __( '数据保留天数必须为整数。', 'citeoryx' );
+		if ( array_key_exists( 'data_retention_days', $settings ) ) {
+			if ( ! is_int( $settings['data_retention_days'] ) || $settings['data_retention_days'] < 1 || $settings['data_retention_days'] > 3650 ) {
+				return __( '数据保留天数必须为 1 到 3650 之间的整数。', 'citeoryx' );
+			}
 		}
 
 		return '';

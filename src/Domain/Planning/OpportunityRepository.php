@@ -35,8 +35,8 @@ class OpportunityRepository {
 				qp.content_id, content.object_id, content.canonical_url, content.status,
 				content.health_score, content.modified_at,
 				SUM(qp.impressions) AS impressions, SUM(qp.clicks) AS clicks,
-				SUM(qp.position_avg * qp.impressions) AS position_weight,
-				SUM(CASE WHEN qp.position_avg IS NOT NULL THEN qp.impressions ELSE 0 END) AS position_impressions
+				SUM(CASE WHEN qp.position_avg IS NOT NULL AND qp.position_avg > 0 THEN qp.position_avg * qp.impressions ELSE 0 END) AS position_weight,
+				SUM(CASE WHEN qp.position_avg IS NOT NULL AND qp.position_avg > 0 THEN qp.impressions ELSE 0 END) AS position_impressions
 			FROM %i qp
 			INNER JOIN %i content ON content.id = qp.content_id
 			WHERE qp.period_end >= %s

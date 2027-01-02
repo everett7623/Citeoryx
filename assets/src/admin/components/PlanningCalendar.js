@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from '@wordpress/element';
+import { useCallback, useEffect, useRef, useState } from '@wordpress/element';
 import { __, sprintf } from '@wordpress/i18n';
 import apiFetch from '@wordpress/api-fetch';
 import { Button, Notice, Spinner } from '@wordpress/components';
@@ -13,23 +13,52 @@ const PlanningCalendar = () => {
 	const [ loading, setLoading ] = useState( true );
 	const [ updating, setUpdating ] = useState( null );
 	const [ error, setError ] = useState( null );
+	const requestIdRef = useRef( 0 );
+	const mountedRef = useRef( true );
+
+	useEffect( () => {
+		mountedRef.current = true;
+		return () => {
+			mountedRef.current = false;
+		};
+	}, [] );
 
 	const fetchCalendar = useCallback( () => {
+		const requestId = ++requestIdRef.current;
 		setLoading( true );
 		setError( null );
-		apiFetch( {
+		return apiFetch( {
 			path: 'citeoryx/v1/planning/calendar?horizon_days=90&limit=50',
 		} )
-			.then( ( response ) => setData( response.data ) )
-			.catch( ( err ) =>
-				setError(
-					getApiErrorMessage(
-						err,
-						__( '无法加载发布与复核计划。', 'citeoryx' )
-					)
-				)
-			)
-			.finally( () => setLoading( false ) );
+			.then( ( response ) => {
+				if (
+					mountedRef.current &&
+					requestId === requestIdRef.current
+				) {
+					setData( response.data );
+				}
+			} )
+			.catch( ( err ) => {
+				if (
+					mountedRef.current &&
+					requestId === requestIdRef.current
+				) {
+					setError(
+						getApiErrorMessage(
+							err,
+							__( '无法加载发布与复核计划。', 'citeoryx' )
+						)
+					);
+				}
+			} )
+			.finally( () => {
+				if (
+					mountedRef.current &&
+					requestId === requestIdRef.current
+				) {
+					setLoading( false );
+				}
+			} );
 	}, [] );
 
 	useEffect( () => {
@@ -37,6 +66,9 @@ const PlanningCalendar = () => {
 	}, [ fetchCalendar ] );
 
 	const completeReview = ( contentId ) => {
+		if ( updating !== null || loading ) {
+			return;
+		}
 		setUpdating( contentId );
 		setError( null );
 		apiFetch( {
@@ -44,15 +76,21 @@ const PlanningCalendar = () => {
 			method: 'POST',
 		} )
 			.then( fetchCalendar )
-			.catch( ( err ) =>
-				setError(
-					getApiErrorMessage(
-						err,
-						__( '无法标记复核完成。', 'citeoryx' )
-					)
-				)
-			)
-			.finally( () => setUpdating( null ) );
+			.catch( ( err ) => {
+				if ( mountedRef.current ) {
+					setError(
+						getApiErrorMessage(
+							err,
+							__( '无法标记复核完成。', 'citeoryx' )
+						)
+					);
+				}
+			} )
+			.finally( () => {
+				if ( mountedRef.current ) {
+					setUpdating( null );
+				}
+			} );
 	};
 
 	if ( loading && ! data ) {
@@ -63,7 +101,7 @@ const PlanningCalendar = () => {
 		<div className="citeoryx-calendar">
 			<div className="citeoryx-dashboard__actions">
 				<Button
-					onClick={ fetchCalendar }
+					onClick={ () => fetchCalendar() }
 					disabled={ loading || updating !== null }
 				>
 					{ loading
@@ -99,6 +137,7 @@ const PlanningCalendar = () => {
 				<PlanningCalendarLists
 					data={ data }
 					canManageIssues={ canManageIssues }
+					loading={ loading }
 					updating={ updating }
 					onComplete={ completeReview }
 				/>

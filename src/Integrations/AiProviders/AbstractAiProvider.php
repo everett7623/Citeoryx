@@ -8,6 +8,7 @@
 namespace Citeoryx\Integrations\AiProviders;
 
 use Citeoryx\Infrastructure\Encryption\KeyStore;
+use Citeoryx\Infrastructure\Http\HttpClient;
 
 /**
  * Provides prompts, encrypted credentials, and response handling.
@@ -129,7 +130,7 @@ abstract class AbstractAiProvider implements AiProviderInterface {
 			$url,
 			$title,
 			$issue_list ?: 'None',
-			mb_substr( wp_strip_all_tags( $content ), 0, 2000 )
+			$this->truncate( wp_strip_all_tags( $content ), 2000 )
 		);
 
 		$result = $this->chat( $prompt );
@@ -160,7 +161,7 @@ abstract class AbstractAiProvider implements AiProviderInterface {
 
 		$prompt = sprintf(
 			"You are an expert in AI search and answer engine optimization (AEO). Evaluate how likely an AI assistant (like ChatGPT or Gemini) would use this content as a cited source.\n\nContent (first 2000 chars):\n%s\n\nRespond in JSON format:\n{\"score\": 0-100, \"confidence\": \"low|medium|high\", \"strengths\": [\"...\"], \"weaknesses\": [\"...\"], \"summary\": \"...\"}",
-			mb_substr( wp_strip_all_tags( $content ), 0, 2000 )
+			$this->truncate( wp_strip_all_tags( $content ), 2000 )
 		);
 
 		$result    = $this->chat( $prompt );
@@ -229,7 +230,40 @@ abstract class AbstractAiProvider implements AiProviderInterface {
 	 * @return void
 	 */
 	protected function set_last_request_error( string $message ): void {
-		$this->last_request_error = sanitize_text_field( $message );
+		$this->last_request_error = $this->redact_secrets( sanitize_text_field( $message ) );
+	}
+
+	/**
+	 * Truncate text safely even when ext-mbstring is unavailable.
+	 *
+	 * @param string $text   Input text.
+	 * @param int    $length Max length.
+	 * @return string
+	 */
+	protected function truncate( string $text, int $length ): string {
+		if ( function_exists( 'mb_substr' ) ) {
+			return mb_substr( $text, 0, $length );
+		}
+
+		return substr( $text, 0, $length );
+	}
+
+	/**
+	 * Strip API keys and bearer tokens from diagnostic error strings.
+	 *
+	 * @param string $message Error message.
+	 * @return string
+	 */
+	private function redact_secrets( string $message ): string {
+		$api_key = $this->get_api_key();
+		if ( '' !== $api_key ) {
+			$message = str_replace( $api_key, '[redacted]', $message );
+		}
+
+		$message = (string) preg_replace( '/\bBearer\s+\S+/i', 'Bearer [redacted]', $message );
+		$message = (string) preg_replace( '/\bsk-[A-Za-z0-9._-]{8,}\b/', '[redacted]', $message );
+
+		return $message;
 	}
 
 	/**
@@ -250,17 +284,31 @@ abstract class AbstractAiProvider implements AiProviderInterface {
 	 */
 	protected function post_json( string $url, array $headers, array $body ): array {
 		$this->last_request_error = '';
-		$response                 = wp_safe_remote_post(
+		if ( ! HttpClient::is_safe_outbound_url( $url, true ) ) {
+			$this->last_request_error = __( 'API 请求地址不安全或不是有效的 HTTPS 地址。', 'citeoryx' );
+			return array();
+		}
+
+		$response = wp_safe_remote_post(
 			$url,
 			array(
-				'headers' => $headers,
-				'body'    => wp_json_encode( $body ),
-				'timeout' => AiProviderFactory::get_timeout(),
+				'headers'             => $headers,
+				'body'                => wp_json_encode( $body ),
+				'timeout'             => AiProviderFactory::get_timeout(),
+				'redirection'         => 0,
+				'limit_response_size' => MB_IN_BYTES,
 			)
 		);
 
 		if ( is_wp_error( $response ) ) {
-			$this->last_request_error = sanitize_text_field( $response->get_error_message() );
+			$code                     = sanitize_key( (string) $response->get_error_code() );
+			$this->last_request_error = '' !== $code
+				? sprintf(
+					/* translators: %s: WordPress HTTP error code. */
+					__( '网络请求失败（%s）。', 'citeoryx' ),
+					$code
+				)
+				: __( '网络请求失败，请检查地址与网络连通性。', 'citeoryx' );
 			return array();
 		}
 
@@ -316,11 +364,11 @@ abstract class AbstractAiProvider implements AiProviderInterface {
 			return '';
 		}
 
-		return mb_substr( sanitize_text_field( $message ), 0, 240 );
+		return $this->truncate( $this->redact_secrets( sanitize_text_field( $message ) ), 240 );
 	}
 
 	/**
-	 * Normalize Responses API server-sent events into a non-streaming response.
+	 * Normalize server-sent events into a non-streaming response.
 	 *
 	 * @param string $response_body Raw SSE response body.
 	 * @return array<string, mixed>|null
@@ -354,20 +402,42 @@ abstract class AbstractAiProvider implements AiProviderInterface {
 			if ( 'response.output_text.delta' === $event_type && is_string( $event['delta'] ?? null ) ) {
 				$output_text .= $event['delta'];
 			}
+			if ( 'content_block_delta' === $event_type && is_string( $event['delta']['text'] ?? null ) ) {
+				$output_text .= $event['delta']['text'];
+			}
+			if ( isset( $event['choices'][0]['delta']['content'] ) && is_string( $event['choices'][0]['delta']['content'] ) ) {
+				$output_text .= $event['choices'][0]['delta']['content'];
+			}
 			if ( in_array( $event_type, array( 'error', 'response.failed', 'response.incomplete' ), true ) ) {
-				$failure = $event['error']['message'] ?? $event['response']['error']['message'] ?? '';
+				$failure = $event['error']['message']
+					?? $event['response']['error']['message']
+					?? $event['response']['incomplete_details']['reason']
+					?? '';
 			}
 		}
 
+		if ( '' !== $failure && is_string( $failure ) ) {
+			$this->last_request_error = $this->truncate( $this->redact_secrets( sanitize_text_field( $failure ) ), 240 );
+			return array();
+		}
 		if ( is_array( $final ) ) {
 			return $final;
 		}
 		if ( '' !== $output_text ) {
-			return array( 'output_text' => $output_text );
-		}
-		if ( '' !== $failure && is_string( $failure ) ) {
-			$this->last_request_error = mb_substr( sanitize_text_field( $failure ), 0, 240 );
-			return array();
+			return array(
+				'output_text' => $output_text,
+				'choices'     => array(
+					array(
+						'message' => array( 'content' => $output_text ),
+					),
+				),
+				'content'     => array(
+					array(
+						'type' => 'text',
+						'text' => $output_text,
+					),
+				),
+			);
 		}
 		if ( $found_event ) {
 			$this->last_request_error = __( 'HTTP 200，但 SSE 响应中没有可识别的模型文本。', 'citeoryx' );

@@ -1,6 +1,8 @@
 import { __ } from '@wordpress/i18n';
 import { Button, Card, CardBody, CardHeader } from '@wordpress/components';
 import { optimizerCategoryLabel } from './optimizerLabels';
+import { safeHttpUrl } from '../safeUrl';
+import { labelFromMap, severityLabels } from '../labels';
 
 const RecommendationEvidence = ( { evidence } ) => {
 	const items = Array.isArray( evidence )
@@ -83,14 +85,16 @@ const InternalLinkSuggestions = ( { suggestions } ) => {
 										<dd>{ suggestion.suggested_anchor }</dd>
 									</div>
 								</dl>
-								<Button
-									size="small"
-									href={ suggestion.url }
-									target="_blank"
-									rel="noreferrer"
-								>
-									{ __( '打开目标内容', 'citeoryx' ) }
-								</Button>
+								{ safeHttpUrl( suggestion.url ) && (
+									<Button
+										size="small"
+										href={ safeHttpUrl( suggestion.url ) }
+										target="_blank"
+										rel="noopener noreferrer"
+									>
+										{ __( '打开目标内容', 'citeoryx' ) }
+									</Button>
+								) }
 							</li>
 						) ) }
 					</ul>
@@ -140,7 +144,10 @@ const OptimizerResults = ( { data } ) => (
 										<span
 											className={ `citeoryx-badge--${ recommendation.priority }` }
 										>
-											{ recommendation.priority }
+											{ labelFromMap(
+												severityLabels,
+												recommendation.priority
+											) }
 										</span>
 										<strong>
 											{ recommendation.title }

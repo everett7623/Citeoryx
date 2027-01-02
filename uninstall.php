@@ -11,17 +11,43 @@ if ( ! defined( 'WP_UNINSTALL_PLUGIN' ) ) {
 
 require_once plugin_dir_path( __FILE__ ) . 'src/Core/constants.php';
 
-$remove_data = get_option( 'citeoryx_remove_data_on_uninstall', false );
-
-citeoryx_clear_scheduled_hooks();
-
-if ( $remove_data ) {
-	citeoryx_drop_tables();
-	citeoryx_delete_options();
-	citeoryx_delete_post_meta();
+if ( is_multisite() ) {
+	$citeoryx_site_ids = get_sites(
+		array(
+			'fields' => 'ids',
+			'number' => 0,
+		)
+	);
+	foreach ( $citeoryx_site_ids as $citeoryx_site_id ) {
+		switch_to_blog( (int) $citeoryx_site_id );
+		try {
+			citeoryx_uninstall_current_site();
+		} finally {
+			restore_current_blog();
+		}
+	}
+} else {
+	citeoryx_uninstall_current_site();
 }
 
-citeoryx_remove_capabilities();
+/**
+ * Run uninstall cleanup for the current WordPress site.
+ *
+ * @return void
+ */
+function citeoryx_uninstall_current_site(): void {
+	$remove_data = get_option( 'citeoryx_remove_data_on_uninstall', false );
+
+	citeoryx_clear_scheduled_hooks();
+
+	if ( $remove_data ) {
+		citeoryx_drop_tables();
+		citeoryx_delete_options();
+		citeoryx_delete_post_meta();
+	}
+
+	citeoryx_remove_capabilities();
+}
 
 /**
  * Clear all plugin scheduled events in case uninstall runs without deactivation.
@@ -114,6 +140,7 @@ function citeoryx_delete_options(): void {
 		'citeoryx_key_anthropic_api_key',
 		'citeoryx_key_deepseek_api_key',
 		'citeoryx_key_openai_compatible_api_key',
+		'citeoryx_key_openai_responses_api_key',
 		'citeoryx_key_anthropic_compatible_api_key',
 	);
 
@@ -127,6 +154,8 @@ function citeoryx_delete_options(): void {
 
 	$prefixes = array(
 		$wpdb->esc_like( 'citeoryx_ai_analysis_lock_' ) . '%',
+		$wpdb->esc_like( 'citeoryx_ai_run_lock_' ) . '%',
+		$wpdb->esc_like( 'citeoryx_scan_batch_lock_' ) . '%',
 		$wpdb->esc_like( '_transient_citeoryx_' ) . '%',
 		$wpdb->esc_like( '_transient_timeout_citeoryx_' ) . '%',
 	);

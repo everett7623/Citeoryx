@@ -37,13 +37,14 @@ class PlanningCalendar {
 		$limit            = max( 1, min( 100, $limit ) );
 		$cycle_days       = $this->review_cycle_days();
 		$cutoff           = $now->sub( new \DateInterval( 'P' . $cycle_days . 'D' ) );
+		$post_types       = $this->post_types();
 		$scheduled        = $this->calendar_repo->find_scheduled(
-			$this->post_types(),
+			$post_types,
 			$now->format( 'Y-m-d H:i:s' ),
 			$now->add( new \DateInterval( 'P' . $horizon_days . 'D' ) )->format( 'Y-m-d H:i:s' ),
 			$limit
 		);
-		$reviews          = $this->calendar_repo->find_due_reviews( $cutoff->format( 'Y-m-d H:i:s' ), $limit );
+		$reviews          = $this->calendar_repo->find_due_reviews( $cutoff->format( 'Y-m-d H:i:s' ), $limit, $post_types );
 		$reviews['items'] = array_map(
 			fn ( array $row ): array => $this->format_review( $row, $cycle_days, $now ),
 			$reviews['items']

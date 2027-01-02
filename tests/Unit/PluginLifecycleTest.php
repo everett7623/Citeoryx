@@ -9,8 +9,13 @@ namespace Citeoryx\Tests\Unit;
 
 use Citeoryx\Core\Activator;
 use Citeoryx\Core\Deactivator;
+use Citeoryx\Domain\Content\ContentItem;
+use Citeoryx\Domain\Content\ContentRepository;
+use Citeoryx\Domain\Issue\Issue;
+use Citeoryx\Domain\Issue\IssueRepository;
 use Citeoryx\Infrastructure\Encryption\KeyStore;
 use Citeoryx\Infrastructure\Queue\AiAnalysisQueue;
+use Citeoryx\Support\Privacy;
 use WP_UnitTestCase;
 
 /**
@@ -82,5 +87,47 @@ class PluginLifecycleTest extends WP_UnitTestCase {
 		Activator::initialize_options();
 
 		$this->assertTrue( (bool) get_option( 'citeoryx_remove_data_on_uninstall', false ) );
+	}
+
+	/**
+	 * Privacy export must follow WordPress exporter schema and erase both issue and content assignments.
+	 *
+	 * @return void
+	 */
+	public function test_privacy_export_and_erase_follow_wordpress_contract(): void {
+		$user_id = self::factory()->user->create( array( 'user_email' => 'privacy-check@example.com' ) );
+		$c_repo  = new ContentRepository();
+		$i_repo  = new IssueRepository();
+
+		$item                   = new ContentItem();
+		$item->object_type      = 'post';
+		$item->post_type        = 'post';
+		$item->canonical_url    = home_url( '/privacy-item' );
+		$item->url_hash         = md5( $item->canonical_url );
+		$item->assigned_user_id = $user_id;
+		$item->id               = $c_repo->save( $item );
+
+		$issue                   = new Issue();
+		$issue->content_id       = $item->id;
+		$issue->issue_code       = 'CX_CONTENT_THIN_VALUE';
+		$issue->category         = 'content';
+		$issue->title            = 'Privacy test issue';
+		$issue->assigned_user_id = $user_id;
+		$issue->id               = $i_repo->save( $issue );
+
+		$privacy  = new Privacy();
+		$exported = $privacy->export_data( 'privacy-check@example.com' );
+		$this->assertTrue( $exported['done'] );
+		$this->assertCount( 1, $exported['data'] );
+		$this->assertSame( 'citeoryx', $exported['data'][0]['group_id'] );
+		$this->assertSame( 'citeoryx-user-' . $user_id, $exported['data'][0]['item_id'] );
+
+		$erased = $privacy->erase_data( 'privacy-check@example.com' );
+		$this->assertTrue( $erased['items_removed'] );
+		$this->assertNull( $c_repo->find( $item->id )->assigned_user_id );
+		$this->assertNull( $i_repo->find( $issue->id )->assigned_user_id );
+
+		$erased_again = $privacy->erase_data( 'privacy-check@example.com' );
+		$this->assertFalse( $erased_again['items_removed'] );
 	}
 }

@@ -45,6 +45,17 @@ class InternalLinkSuggester {
 		$linked_hashes = array_fill_keys( $this->link_repo->find_internal_target_hashes( $content_id ), true );
 		$suggestions   = array();
 		$candidates    = $this->content_repo->list_public_link_candidates( $content_id );
+		$candidate_ids = array_values(
+			array_filter(
+				array_map(
+					static fn ( ContentItem $candidate ): int => (int) ( $candidate->object_id ?? 0 ),
+					$candidates
+				)
+			)
+		);
+		if ( ! empty( $candidate_ids ) && function_exists( '_prime_post_caches' ) ) {
+			_prime_post_caches( $candidate_ids, false, false );
+		}
 
 		foreach ( $candidates as $candidate ) {
 			if ( isset( $linked_hashes[ $candidate->url_hash ] ) || ! $this->is_compatible_candidate( $source, $candidate ) ) {
@@ -149,7 +160,7 @@ class InternalLinkSuggester {
 	}
 
 	/**
-	 * Tokenize Latin words and CJK bigrams without requiring mbstring.
+	 * Tokenize Latin words and CJK bigrams without corrupting mixed-script segments.
 	 *
 	 * @param string $text Subject text.
 	 * @return array<string, true>
@@ -172,25 +183,36 @@ class InternalLinkSuggester {
 				continue;
 			}
 
-			if ( preg_match( '/\p{Han}/u', $segment ) ) {
-				$characters = preg_split( '//u', $segment, -1, PREG_SPLIT_NO_EMPTY );
-				if ( ! is_array( $characters ) ) {
-					continue;
-				}
-				for ( $index = 0, $count = count( $characters ) - 1; $index < $count; $index++ ) {
-					$tokens[ $characters[ $index ] . $characters[ $index + 1 ] ] = true;
+			// Split mixed Latin/numeric runs and CJK runs so English words stay intact.
+			if ( preg_match_all( '/[\x{4e00}-\x{9fff}\x{3400}-\x{4dbf}\x{f900}-\x{faff}\x{3040}-\x{30ff}\x{ac00}-\x{d7af}]+|[^\x{4e00}-\x{9fff}\x{3400}-\x{4dbf}\x{f900}-\x{faff}\x{3040}-\x{30ff}\x{ac00}-\x{d7af}]+/u', $segment, $runs ) ) {
+				foreach ( $runs[0] as $run ) {
+					if ( isset( $stop_words[ $run ] ) ) {
+						continue;
+					}
+
+					if ( preg_match( '/[\x{4e00}-\x{9fff}\x{3400}-\x{4dbf}\x{f900}-\x{faff}\x{3040}-\x{30ff}\x{ac00}-\x{d7af}]/u', $run ) ) {
+						$characters = preg_split( '//u', $run, -1, PREG_SPLIT_NO_EMPTY );
+						if ( ! is_array( $characters ) ) {
+							continue;
+						}
+						if ( 1 === count( $characters ) ) {
+							$tokens[ $characters[0] ] = true;
+						} else {
+							for ( $index = 0, $count = count( $characters ) - 1; $index < $count; $index++ ) {
+								$tokens[ $characters[ $index ] . $characters[ $index + 1 ] ] = true;
+								if ( 80 === count( $tokens ) ) {
+									return $tokens;
+								}
+							}
+						}
+					} elseif ( strlen( $run ) > 1 ) {
+						$tokens[ $run ] = true;
+					}
+
 					if ( 80 === count( $tokens ) ) {
-						break 2;
+						return $tokens;
 					}
 				}
-				continue;
-			}
-
-			if ( strlen( $segment ) > 1 ) {
-				$tokens[ $segment ] = true;
-			}
-			if ( 80 === count( $tokens ) ) {
-				break;
 			}
 		}
 

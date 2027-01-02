@@ -55,12 +55,24 @@ describe( 'AI provider field helpers', () => {
 		expect( isValidTimeout( '181' ) ).toBe( false );
 	} );
 
-	it( 'identifies a Sub2API root entered in the wrong protocol mode', () => {
+	it( 'identifies a service root entered in the OpenAI-compatible mode', () => {
 		expect(
-			isSub2ApiServiceRoot( 'openai_compatible', 'https://sub2.uukk.de/' )
+			isSub2ApiServiceRoot(
+				'openai_compatible',
+				'https://api.example.com/'
+			)
 		).toBe( true );
 		expect(
-			isSub2ApiServiceRoot( 'openai_responses', 'https://sub2.uukk.de/' )
+			isSub2ApiServiceRoot(
+				'openai_compatible',
+				'https://api.example.com'
+			)
+		).toBe( true );
+		expect(
+			isSub2ApiServiceRoot(
+				'openai_responses',
+				'https://api.example.com/'
+			)
 		).toBe( false );
 		expect(
 			isSub2ApiServiceRoot(

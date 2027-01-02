@@ -43,8 +43,20 @@ const AiIntegrationSettings = ( { ai, onSaved, setNotice } ) => {
 		setTimeoutValue( String( ai?.timeout || 60 ) );
 	}, [ ai ] );
 
+	const savedSettings = getProviderSettings( ai, provider );
+	const savedModel = savedSettings.model || defaultModels[ provider ] || '';
+	const savedBaseUrl = savedSettings.base_url || '';
+	const savedEnabled = Boolean( ai?.enabled ) && provider !== 'none';
+	const savedTimeout = String( ai?.timeout || 60 );
 	const hasStoredKey = Boolean( ai?.[ keyStateNames[ provider ] ] );
 	const canTest = canTestSavedProvider( ai, provider );
+	const hasUnsavedChanges =
+		provider !== ( ai?.provider || 'none' ) ||
+		apiKey.trim() !== '' ||
+		model !== savedModel ||
+		baseUrl !== savedBaseUrl ||
+		timeout !== savedTimeout ||
+		enabled !== savedEnabled;
 	const sub2ApiRoot = isSub2ApiServiceRoot( provider, baseUrl );
 
 	const changeProvider = ( value ) => {
@@ -109,7 +121,7 @@ const AiIntegrationSettings = ( { ai, onSaved, setNotice } ) => {
 					status: 'success',
 					text: __( 'AI 设置已保存。现在可以测试连接。', 'citeoryx' ),
 				} );
-				return onSaved();
+				return Promise.resolve( onSaved() ).catch( () => {} );
 			} )
 			.catch( ( error ) =>
 				setNotice( {
@@ -177,7 +189,7 @@ const AiIntegrationSettings = ( { ai, onSaved, setNotice } ) => {
 					<Notice status="warning" isDismissible={ false }>
 						<p>
 							{ __(
-								'Sub2API 服务根地址需要使用 Responses 协议；普通 OpenAI 兼容模式只会原样请求当前 URL。',
+								'检测到填写的是不含路径的 HTTPS 服务根地址。普通 OpenAI 兼容模式会原样请求该 URL；如服务商使用 Responses 协议，建议切换至 Responses 模式。',
 								'citeoryx'
 							) }
 						</p>
@@ -185,11 +197,16 @@ const AiIntegrationSettings = ( { ai, onSaved, setNotice } ) => {
 							variant="secondary"
 							onClick={ switchToResponses }
 						>
-							{ __(
-								'改用 Sub2API / Responses 模式',
-								'citeoryx'
-							) }
+							{ __( '改用 OpenAI Responses 模式', 'citeoryx' ) }
 						</Button>
+					</Notice>
+				) }
+				{ canTest && hasUnsavedChanges && (
+					<Notice status="info" isDismissible={ false }>
+						{ __(
+							'当前表单有未保存修改；请先点击“保存 AI 设置”，否则“测试连接”将继续使用已保存的旧配置。',
+							'citeoryx'
+						) }
 					</Notice>
 				) }
 				{ provider !== 'none' && (

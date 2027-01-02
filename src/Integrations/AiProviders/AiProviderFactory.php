@@ -7,6 +7,8 @@
 
 namespace Citeoryx\Integrations\AiProviders;
 
+use Citeoryx\Infrastructure\Http\HttpClient;
+
 /**
  * Resolves and persists active AI provider configuration.
  */
@@ -187,16 +189,7 @@ class AiProviderFactory {
 	 * @return bool
 	 */
 	public static function is_valid_base_url( string $base_url ): bool {
-		$parts = wp_parse_url( $base_url );
-		if ( ! is_array( $parts ) || 'https' !== ( $parts['scheme'] ?? '' ) || empty( $parts['host'] ) ) {
-			return false;
-		}
-
-		if ( isset( $parts['user'] ) || isset( $parts['pass'] ) || isset( $parts['fragment'] ) ) {
-			return false;
-		}
-
-		return false !== wp_http_validate_url( $base_url );
+		return HttpClient::is_safe_outbound_url( $base_url, true );
 	}
 
 	/**

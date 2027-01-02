@@ -61,16 +61,21 @@ class AiAnalysisQueue {
 	 * @return void
 	 */
 	public function run( string $task_id ): void {
-		$task = $this->store->get( $task_id );
-		if ( ! $task || 'queued' !== $task['status'] ) {
-			return;
-		}
-
-		if ( ! $this->store->update( $task_id, array( 'status' => 'running' ) ) ) {
+		$run_lock = 'citeoryx_ai_run_lock_' . md5( $task_id );
+		if ( ! add_option( $run_lock, (string) time(), '', false ) ) {
 			return;
 		}
 
 		try {
+			$task = $this->store->get( $task_id );
+			if ( ! $task || 'queued' !== $task['status'] ) {
+				return;
+			}
+
+			if ( ! $this->store->update( $task_id, array( 'status' => 'running' ) ) ) {
+				return;
+			}
+
 			$result = $this->analyzer->analyze( (int) $task['content_id'] );
 			$this->store->update(
 				$task_id,
@@ -96,6 +101,8 @@ class AiAnalysisQueue {
 					'error'  => __( 'AI analysis failed. Check the provider connection and try again.', 'citeoryx' ),
 				)
 			);
+		} finally {
+			delete_option( $run_lock );
 		}
 	}
 

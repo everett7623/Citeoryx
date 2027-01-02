@@ -44,34 +44,56 @@ const truncate = ( context, value, width ) => {
 };
 
 const wrap = ( context, value, width, maxLines = 2 ) => {
-	const source = text( value );
-	const characters = Array.from( source );
+	const paragraphs = text( value ).split( /\r?\n/ );
 	const lines = [];
-	let line = '';
-	for ( const [ index, character ] of characters.entries() ) {
-		if (
-			line &&
-			context.measureText( `${ line }${ character }` ).width > width
-		) {
+
+	for ( let pIndex = 0; pIndex < paragraphs.length; pIndex++ ) {
+		const characters = Array.from( paragraphs[ pIndex ] );
+		let line = '';
+
+		for ( const [ index, character ] of characters.entries() ) {
+			if (
+				line &&
+				context.measureText( `${ line }${ character }` ).width > width
+			) {
+				lines.push( line );
+				line = character;
+				if ( lines.length === maxLines ) {
+					const remainder = [
+						characters.slice( index ).join( '' ),
+						...paragraphs.slice( pIndex + 1 ),
+					]
+						.filter( Boolean )
+						.join( ' ' );
+					lines[ maxLines - 1 ] = truncate(
+						context,
+						`${ lines[ maxLines - 1 ] }${ remainder }`,
+						width
+					);
+					return lines;
+				}
+			} else {
+				line += character;
+			}
+		}
+
+		if ( line || lines.length === 0 ) {
 			lines.push( line );
-			line = character;
-			if ( lines.length === maxLines ) {
+		}
+		if ( lines.length === maxLines ) {
+			if ( pIndex < paragraphs.length - 1 ) {
 				lines[ maxLines - 1 ] = truncate(
 					context,
-					`${ lines[ maxLines - 1 ] }${ characters
-						.slice( index )
-						.join( '' ) }`,
+					`${ lines[ maxLines - 1 ] } ${ paragraphs
+						.slice( pIndex + 1 )
+						.join( ' ' ) }`,
 					width
 				);
-				return lines;
 			}
-		} else {
-			line += character;
+			return lines;
 		}
 	}
-	if ( line || lines.length === 0 ) {
-		lines.push( line );
-	}
+
 	return lines;
 };
 

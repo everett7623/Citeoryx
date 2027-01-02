@@ -9,7 +9,7 @@ Citeoryx 是一个 WordPress 内容健康度监控、优化与 AI 可发现性�
 - **类型**: WordPress Plugin（模块化单体，DDD 三层：Domain / Application / Infrastructure）
 - **最低要求**: PHP 8.0+，WordPress 6.6+，MySQL 5.7+ / MariaDB 10.4+
 - **前端**: React 18 + `@wordpress/scripts` + `@wordpress/components`
-- **命名空间**: `Citeoryx\`（PSR-4，`src/` 下 89 个类）
+- **命名空间**: `Citeoryx\`（PSR-4，`src/` 下 89 个 PHP 文件 / 88 个类与接口）
 - **REST 命名空间**: `citeoryx/v1`（`CITEORYX_REST_NAMESPACE`）
 - **文本域**: `citeoryx`（UI 文案本身是简体中文，写在 `__()` 里）
 
@@ -132,7 +132,7 @@ Router::register_routes()  →  Controller::register( $namespace )  →  BaseCon
 | `CITEORYX_TABLE_SCAN_RUNS` | `{prefix}cx_scan_runs` |
 | `CITEORYX_TABLE_AI_PROMPT_RUNS` | `{prefix}cx_ai_prompt_runs` |
 
-`SchemaManager::install()` 用 `dbDelta()` 建全部表；`maybe_upgrade()` 在每次请求比对 `citeoryx_db_version` option。**改表结构必须同时 bump `src/Core/constants.php` 里的 `CITEORYX_DB_VERSION`**（形如 `2026072204`），否则线上不会迁移。
+`SchemaManager::install()` 用 `dbDelta()` 建全部表；`maybe_upgrade()` 在每次请求比对 `citeoryx_db_version` option。**改表结构必须同时 bump `src/Core/constants.php` 里的 `CITEORYX_DB_VERSION`**（形如 `2026072205`），否则线上不会迁移。
 
 Repository（`src/Domain/*/`）：`ContentRepository`、`IssueRepository`、`LinkRepository`、`MetricsRepository`、`ScanRunRepository`、`OpportunityRepository`、`CalendarRepository`。所有 `$wpdb` 调用只应出现在 Repository 里。
 
@@ -149,7 +149,7 @@ Repository（`src/Domain/*/`）：`ContentRepository`、`IssueRepository`、`Lin
 
 ### 密钥读取
 
-`KeyStore::get( $name )` 的查找顺序是 **`CITEORYX_` + strtoupper(name) 常量 → 同名环境变量 → `citeoryx_key_{$name}` option（Sodium，回退 OpenSSL）**。所以 `openai_api_key` 对应 `define( 'CITEORYX_OPENAI_API_KEY', ... )`。实际键名：`openai_api_key`、`anthropic_api_key`、`openai_compatible_api_key`、`anthropic_compatible_api_key`、`deepseek_api_key`、`bing_webmaster_api_key`、`gsc_tokens`、`gsc_client_secret`。
+`KeyStore::get( $name )` 的查找顺序是 **`CITEORYX_` + strtoupper(name) 常量 → 同名环境变量 → `citeoryx_key_{$name}` option（Sodium，回退 OpenSSL）**。所以 `openai_api_key` 对应 `define( 'CITEORYX_OPENAI_API_KEY', ... )`。实际键名：`openai_api_key`、`anthropic_api_key`、`openai_compatible_api_key`、`openai_responses_api_key`、`anthropic_compatible_api_key`、`deepseek_api_key`、`bing_webmaster_api_key`、`gsc_tokens`、`gsc_client_secret`。
 
 ### 后台前端
 

@@ -108,10 +108,15 @@ class WeeklyDigest {
 	 * @return array{status:string,message:string,attempted_at:string|null,recipient:string}
 	 */
 	private function send( ?string $period = null, bool $test = false, ?string $recipient_override = null ): array {
-		$settings  = get_option( 'citeoryx_settings', array() );
-		$recipient = sanitize_email(
-			(string) ( $recipient_override ?? $settings['notification_email'] ?? get_option( 'admin_email' ) )
-		);
+		$settings         = get_option( 'citeoryx_settings', array() );
+		$override_email   = is_string( $recipient_override ) ? trim( $recipient_override ) : '';
+		$configured_email = isset( $settings['notification_email'] ) && is_string( $settings['notification_email'] )
+			? trim( $settings['notification_email'] )
+			: '';
+		$raw_recipient    = '' !== $override_email
+			? $override_email
+			: ( '' !== $configured_email ? $configured_email : (string) get_option( 'admin_email' ) );
+		$recipient        = sanitize_email( $raw_recipient );
 		if ( ! is_email( $recipient ) ) {
 			return $this->record_status( 'failed', __( '通知邮箱地址无效。', 'citeoryx' ), $recipient );
 		}
@@ -156,13 +161,12 @@ class WeeklyDigest {
 	 */
 	private function build_message( string $site_name, bool $test ): string {
 		$content         = $this->content_repo->report_summary();
-		$issues          = $this->issue_repo->list( array( 'status' => 'open' ), 1, 5 );
+		$issues          = $this->issue_repo->list( array( 'statuses' => array( 'open', 'in_progress' ) ), 1, 5 );
 		$severity_counts = $this->issue_repo->count_open_by( 'severity' );
 		$high_count      = 0;
 		foreach ( $severity_counts as $row ) {
-			if ( 'high' === $row['label'] ) {
-				$high_count = $row['count'];
-				break;
+			if ( in_array( $row['label'], array( 'critical', 'high' ), true ) ) {
+				$high_count += (int) $row['count'];
 			}
 		}
 

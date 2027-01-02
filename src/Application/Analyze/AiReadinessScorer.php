@@ -69,10 +69,11 @@ class AiReadinessScorer {
 		}
 
 		// Freshness.
-		$modified = strtotime( $item->modified_at ?? '' );
-		if ( $modified && ( time() - $modified ) > 2 * YEAR_IN_SECONDS ) {
+		$modified = $this->parse_site_timestamp( $item->modified_at );
+		$now      = current_datetime()->getTimestamp();
+		if ( null !== $modified && ( $now - $modified ) > 2 * YEAR_IN_SECONDS ) {
 			$components['freshness'] -= 40;
-		} elseif ( $modified && ( time() - $modified ) > YEAR_IN_SECONDS ) {
+		} elseif ( null !== $modified && ( $now - $modified ) > YEAR_IN_SECONDS ) {
 			$components['freshness'] -= 20;
 		}
 
@@ -107,5 +108,25 @@ class AiReadinessScorer {
 				$components
 			),
 		);
+	}
+
+	/**
+	 * Parse a site-local MySQL datetime while rejecting zero-dates.
+	 *
+	 * @param string|null $datetime Datetime string.
+	 * @return int|null
+	 */
+	private function parse_site_timestamp( ?string $datetime ): ?int {
+		if ( null === $datetime || '' === trim( $datetime ) || str_starts_with( trim( $datetime ), '0000-00-00' ) ) {
+			return null;
+		}
+
+		$parsed = date_create_immutable( $datetime, wp_timezone() );
+		if ( false === $parsed ) {
+			return null;
+		}
+
+		$timestamp = $parsed->getTimestamp();
+		return $timestamp > 0 ? $timestamp : null;
 	}
 }

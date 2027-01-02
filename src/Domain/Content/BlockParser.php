@@ -151,12 +151,12 @@ class BlockParser {
 	public function extract_links( string $content ): array {
 		$links = array();
 
-		preg_match_all( '/<a[^>]+href=["\']([^"\']+)["\'][^>]*>(.*?)<\/a>/i', $content, $matches, PREG_SET_ORDER );
+		preg_match_all( '/<a\b[^>]*\shref=["\']([^"\']+)["\'][^>]*>(.*?)<\/a>/is', $content, $matches, PREG_SET_ORDER );
 
 		foreach ( $matches as $match ) {
 			$links[] = array(
-				'url'    => $match[1],
-				'anchor' => wp_strip_all_tags( $match[2] ),
+				'url'    => html_entity_decode( trim( $match[1] ), ENT_QUOTES | ENT_HTML5, 'UTF-8' ),
+				'anchor' => trim( wp_strip_all_tags( $match[2] ) ),
 				'rel'    => $this->extract_rel( $match[0] ),
 			);
 		}
@@ -171,7 +171,7 @@ class BlockParser {
 	 * @return string
 	 */
 	private function extract_rel( string $anchor_tag ): string {
-		if ( preg_match( '/rel=["\']([^"\']+)["\']/i', $anchor_tag, $rel_match ) ) {
+		if ( preg_match( '/\srel=["\']([^"\']+)["\']/i', $anchor_tag, $rel_match ) ) {
 			return $rel_match[1];
 		}
 		return '';
@@ -184,13 +184,14 @@ class BlockParser {
 	 * @return int
 	 */
 	public function word_count( string $content ): int {
-		$without_comments = preg_replace( '/<!--.*?-->/s', ' ', $content );
-		$text             = html_entity_decode(
-			wp_strip_all_tags( is_string( $without_comments ) ? $without_comments : $content, true ),
+		$without_shortcodes = function_exists( 'strip_shortcodes' ) ? strip_shortcodes( $content ) : $content;
+		$without_comments   = preg_replace( '/<!--.*?-->/s', ' ', $without_shortcodes );
+		$text               = html_entity_decode(
+			wp_strip_all_tags( is_string( $without_comments ) ? $without_comments : $without_shortcodes, true ),
 			ENT_QUOTES | ENT_HTML5,
 			'UTF-8'
 		);
-		$text             = trim( $text );
+		$text               = trim( $text );
 
 		if ( '' === $text ) {
 			return 0;

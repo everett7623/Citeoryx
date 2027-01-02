@@ -15,7 +15,12 @@ class RestResponseCache {
 	private const VERSION_OPTION = 'citeoryx_rest_response_cache_version';
 	private const TTL            = 300;
 
-	private static bool $dirty               = false;
+	/**
+	 * Blog IDs with pending cache invalidation (0 for single-site / non-multisite).
+	 *
+	 * @var array<int, true>
+	 */
+	private static array $dirty_blogs        = array();
 	private static bool $shutdown_registered = false;
 
 	private Transients $transients;
@@ -47,12 +52,13 @@ class RestResponseCache {
 	}
 
 	/**
-	 * Queue one cache generation change for the current request.
+	 * Queue one cache generation change for the current site in this request.
 	 *
 	 * @return void
 	 */
 	public static function invalidate(): void {
-		self::$dirty = true;
+		$blog_id                       = is_multisite() ? get_current_blog_id() : 0;
+		self::$dirty_blogs[ $blog_id ] = true;
 		if ( self::$shutdown_registered ) {
 			return;
 		}
@@ -62,17 +68,36 @@ class RestResponseCache {
 	}
 
 	/**
-	 * Commit a pending generation change.
+	 * Commit pending generation changes for every invalidated site.
 	 *
 	 * @return void
 	 */
 	public static function flush(): void {
-		if ( ! self::$dirty ) {
+		if ( empty( self::$dirty_blogs ) ) {
 			return;
 		}
 
-		update_option( self::VERSION_OPTION, wp_generate_uuid4(), false );
-		self::$dirty = false;
+		$blogs             = array_keys( self::$dirty_blogs );
+		self::$dirty_blogs = array();
+
+		if ( ! is_multisite() ) {
+			update_option( self::VERSION_OPTION, wp_generate_uuid4(), false );
+			return;
+		}
+
+		$current_blog = get_current_blog_id();
+		foreach ( $blogs as $blog_id ) {
+			if ( $blog_id > 0 && $blog_id !== $current_blog ) {
+				switch_to_blog( $blog_id );
+				try {
+					update_option( self::VERSION_OPTION, wp_generate_uuid4(), false );
+				} finally {
+					restore_current_blog();
+				}
+			} else {
+				update_option( self::VERSION_OPTION, wp_generate_uuid4(), false );
+			}
+		}
 	}
 
 	/**

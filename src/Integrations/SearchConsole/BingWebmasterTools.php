@@ -46,7 +46,7 @@ class BingWebmasterTools implements SearchConsoleInterface {
 	 */
 	public function __construct( ?RetryPolicy $retry_policy = null ) {
 		$this->retry_policy = $retry_policy ?? new RetryPolicy();
-		$this->site_url     = trailingslashit( get_option( 'siteurl', home_url() ) );
+		$this->site_url     = trailingslashit( home_url() );
 	}
 
 	/**
@@ -137,7 +137,7 @@ class BingWebmasterTools implements SearchConsoleInterface {
 	 * @return array<int, array<string, mixed>>
 	 */
 	public function get_metrics( string $start_date, string $end_date, array $options = array() ): array {
-
+		unset( $options );
 		$query = http_build_query(
 			array(
 				'siteUrl' => $this->site_url,
@@ -145,7 +145,7 @@ class BingWebmasterTools implements SearchConsoleInterface {
 		);
 
 		$data = $this->request( 'GetQueryStats?' . $query );
-		return $this->normalize_rows( $data['d'] ?? array() );
+		return $this->filter_rows_by_date_range( $this->normalize_rows( $data['d'] ?? array() ), $start_date, $end_date );
 	}
 
 	/**
@@ -158,7 +158,7 @@ class BingWebmasterTools implements SearchConsoleInterface {
 	 * @return array<int, array<string, mixed>>
 	 */
 	public function get_queries_for_url( string $url, string $start_date, string $end_date, array $options = array() ): array {
-
+		unset( $options );
 		$query = http_build_query(
 			array(
 				'siteUrl' => $this->site_url,
@@ -167,7 +167,7 @@ class BingWebmasterTools implements SearchConsoleInterface {
 		);
 
 		$data = $this->request( 'GetPageQueryStats?' . $query );
-		return $this->normalize_rows( $data['d'] ?? array() );
+		return $this->filter_rows_by_date_range( $this->normalize_rows( $data['d'] ?? array() ), $start_date, $end_date );
 	}
 
 	/**
@@ -205,11 +205,13 @@ class BingWebmasterTools implements SearchConsoleInterface {
 		$url       = self::API_BASE . $path . $separator . 'apikey=' . rawurlencode( $api_key );
 
 		$response = $this->retry_policy->execute(
-			static fn () => wp_remote_get(
+			static fn () => wp_safe_remote_get(
 				$url,
 				array(
-					'headers' => array( 'Accept' => 'application/json' ),
-					'timeout' => 20,
+					'headers'             => array( 'Accept' => 'application/json' ),
+					'timeout'             => 20,
+					'redirection'         => 0,
+					'limit_response_size' => 5 * MB_IN_BYTES,
 				)
 			)
 		);
@@ -269,6 +271,39 @@ class BingWebmasterTools implements SearchConsoleInterface {
 				);
 			},
 			array_values( array_filter( $rows, 'is_array' ) )
+		);
+	}
+
+	/**
+	 * Filter normalized Bing rows to the requested date window when metric_date is present.
+	 *
+	 * @param array<int, array<string, mixed>> $rows       Normalized rows.
+	 * @param string                           $start_date Inclusive start date (YYYY-MM-DD).
+	 * @param string                           $end_date   Inclusive end date (YYYY-MM-DD).
+	 * @return array<int, array<string, mixed>>
+	 */
+	private function filter_rows_by_date_range( array $rows, string $start_date, string $end_date ): array {
+		if ( '' === $start_date && '' === $end_date ) {
+			return $rows;
+		}
+
+		return array_values(
+			array_filter(
+				$rows,
+				static function ( array $row ) use ( $start_date, $end_date ): bool {
+					$metric_date = $row['metric_date'] ?? null;
+					if ( ! is_string( $metric_date ) || '' === $metric_date ) {
+						return true;
+					}
+					if ( '' !== $start_date && $metric_date < $start_date ) {
+						return false;
+					}
+					if ( '' !== $end_date && $metric_date > $end_date ) {
+						return false;
+					}
+					return true;
+				}
+			)
 		);
 	}
 

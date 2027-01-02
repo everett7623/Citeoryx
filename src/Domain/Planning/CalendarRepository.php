@@ -63,17 +63,50 @@ class CalendarRepository {
 	/**
 	 * Find content whose review reference is at or before the cutoff.
 	 *
-	 * @param string $cutoff Local cutoff date and time.
-	 * @param int    $limit Maximum returned items.
+	 * @param string        $cutoff     Local cutoff date and time.
+	 * @param int           $limit      Maximum returned items.
+	 * @param array<string> $post_types Optional allowed post types for post records.
 	 * @return array{items:array<int, array<string, mixed>>,data_limited:bool}
 	 */
-	public function find_due_reviews( string $cutoff, int $limit = 50 ): array {
+	public function find_due_reviews( string $cutoff, int $limit = 50, array $post_types = array() ): array {
 		global $wpdb;
 
 		$limit         = max( 1, min( 100, $limit ) );
 		$content_table = $wpdb->prefix . CITEORYX_TABLE_CONTENT_ITEMS;
-		$sql           = $wpdb->prepare(
-			'SELECT content.id, content.object_id, content.object_type, content.post_type,
+		$post_types    = array_values( array_filter( array_map( 'sanitize_key', $post_types ) ) );
+
+		$post_type_clause = '';
+		$params           = array(
+			$content_table,
+			$wpdb->posts,
+			'post',
+			'archived',
+			'post',
+			'publish',
+		);
+
+		if ( ! empty( $post_types ) ) {
+			$placeholders     = implode( ',', array_fill( 0, count( $post_types ), '%s' ) );
+			$post_type_clause = "AND (content.object_type <> %s OR content.post_type IN ({$placeholders}))";
+			$params[]         = 'post';
+			$params           = array_merge( $params, $post_types );
+		}
+
+		$params = array_merge(
+			$params,
+			array(
+				$cutoff,
+				$cutoff,
+				$cutoff,
+				$cutoff,
+				$limit + 1,
+			)
+		);
+
+		// Clause uses only fixed %s tokens matching the sanitized post_types list.
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber
+		$sql  = $wpdb->prepare(
+			"SELECT content.id, content.object_id, content.object_type, content.post_type,
 				content.canonical_url, content.status, content.health_score,
 				posts.post_title,
 				COALESCE(content.last_reviewed_at, content.modified_at, content.published_at, content.created_at) AS review_reference_at
@@ -81,6 +114,7 @@ class CalendarRepository {
 			LEFT JOIN %i posts ON content.object_type = %s AND posts.ID = content.object_id
 			WHERE content.status <> %s
 				AND (content.object_type <> %s OR posts.post_status = %s)
+				{$post_type_clause}
 				AND (
 					content.last_reviewed_at <= %s
 					OR (content.last_reviewed_at IS NULL AND content.modified_at <= %s)
@@ -88,21 +122,11 @@ class CalendarRepository {
 					OR (content.last_reviewed_at IS NULL AND content.modified_at IS NULL AND content.published_at IS NULL AND content.created_at <= %s)
 				)
 			ORDER BY review_reference_at ASC, content.id ASC
-			LIMIT %d',
-			$content_table,
-			$wpdb->posts,
-			'post',
-			'archived',
-			'post',
-			'publish',
-			$cutoff,
-			$cutoff,
-			$cutoff,
-			$cutoff,
-			$limit + 1
+			LIMIT %d",
+			$params
 		);
-
-		$rows    = $wpdb->get_results( $sql, ARRAY_A ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.NotPrepared
+		$rows = $wpdb->get_results( $sql, ARRAY_A );
+		// phpcs:enable WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber
 		$limited = count( $rows ?: array() ) > $limit;
 		$items   = array_map( array( $this, 'review_row' ), array_slice( $rows ?: array(), 0, $limit ) );
 		return array(

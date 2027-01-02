@@ -106,6 +106,21 @@ class AiAnalysisTaskStore {
 			return null;
 		}
 
+		// Auto-recover running tasks orphaned by a PHP fatal error / timeout after 10 minutes.
+		if ( 'running' === $task['status'] && ! empty( $task['updated_at'] ) && is_string( $task['updated_at'] ) ) {
+			$updated_ts = strtotime( $task['updated_at'] );
+			if ( false !== $updated_ts && ( time() - $updated_ts ) > 600 ) {
+				$this->update(
+					$task_id,
+					array(
+						'status' => 'failed',
+						'error'  => __( 'AI analysis timed out unexpectedly. Please try again.', 'citeoryx' ),
+					)
+				);
+				return null;
+			}
+		}
+
 		return $task;
 	}
 

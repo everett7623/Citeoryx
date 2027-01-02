@@ -1,4 +1,4 @@
-import { useEffect, useState } from '@wordpress/element';
+import { useEffect, useRef, useState } from '@wordpress/element';
 import { __ } from '@wordpress/i18n';
 import apiFetch from '@wordpress/api-fetch';
 import {
@@ -19,9 +19,17 @@ const AiAnalysisPanel = ( { canManageIntegrations, contentId } ) => {
 	const [ loading, setLoading ] = useState( true );
 	const [ submitting, setSubmitting ] = useState( false );
 	const [ error, setError ] = useState( '' );
+	const mountedRef = useRef( true );
 	const taskId = task?.task_id;
 	const taskStatus = task?.status;
 	const active = isAiTaskActive( task );
+
+	useEffect( () => {
+		mountedRef.current = true;
+		return () => {
+			mountedRef.current = false;
+		};
+	}, [] );
 
 	useEffect( () => {
 		let cancelled = false;
@@ -68,29 +76,41 @@ const AiAnalysisPanel = ( { canManageIntegrations, contentId } ) => {
 
 		let cancelled = false;
 		let timer;
+		let consecutiveFailures = 0;
 		const poll = () => {
 			apiFetch( {
 				path: getAiAnalysisPath( contentId, taskId ),
 			} )
 				.then( ( response ) => {
-					if ( ! cancelled ) {
+					if ( ! cancelled && mountedRef.current ) {
+						consecutiveFailures = 0;
 						setTask( response.data );
 						setError( '' );
+						if ( isAiTaskActive( response.data ) ) {
+							timer = window.setTimeout( poll, 2500 );
+						}
 					}
 				} )
 				.catch( ( requestError ) => {
-					if ( ! cancelled ) {
-						setError(
-							getApiErrorMessage(
-								requestError,
-								__( '无法刷新 AI 分析状态。', 'citeoryx' )
-							)
-						);
+					if ( cancelled || ! mountedRef.current ) {
+						return;
 					}
-				} )
-				.finally( () => {
-					if ( ! cancelled ) {
-						timer = window.setTimeout( poll, 2500 );
+					consecutiveFailures += 1;
+					const statusCode =
+						requestError?.data?.status || requestError?.status || 0;
+					const isPermanentError =
+						statusCode >= 400 && statusCode < 500;
+					setError(
+						getApiErrorMessage(
+							requestError,
+							__( '无法刷新 AI 分析状态。', 'citeoryx' )
+						)
+					);
+					if ( ! isPermanentError && consecutiveFailures < 3 ) {
+						timer = window.setTimeout(
+							poll,
+							2500 * consecutiveFailures
+						);
 					}
 				} );
 		};
@@ -109,16 +129,26 @@ const AiAnalysisPanel = ( { canManageIntegrations, contentId } ) => {
 			path: getAiAnalysisPath( contentId ),
 			method: 'POST',
 		} )
-			.then( ( response ) => setTask( response.data ) )
-			.catch( ( requestError ) =>
-				setError(
-					getApiErrorMessage(
-						requestError,
-						__( '无法启动 AI 深度分析。', 'citeoryx' )
-					)
-				)
-			)
-			.finally( () => setSubmitting( false ) );
+			.then( ( response ) => {
+				if ( mountedRef.current ) {
+					setTask( response.data );
+				}
+			} )
+			.catch( ( requestError ) => {
+				if ( mountedRef.current ) {
+					setError(
+						getApiErrorMessage(
+							requestError,
+							__( '无法启动 AI 深度分析。', 'citeoryx' )
+						)
+					);
+				}
+			} )
+			.finally( () => {
+				if ( mountedRef.current ) {
+					setSubmitting( false );
+				}
+			} );
 	};
 
 	const actionLabel = () => {

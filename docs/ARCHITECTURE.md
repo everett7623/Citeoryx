@@ -29,6 +29,7 @@ citeoryx/
 │   │   ├── Issue/
 │   │   ├── Link/
 │   │   ├── Metrics/
+│   │   ├── Planning/
 │   │   └── Scan/
 │   ├── Application/          # 用例服务
 │   │   ├── Scan/
@@ -59,8 +60,9 @@ citeoryx/
 │   ├── src/admin/              # React 管理后台源码
 │   └── build/                  # 构建产物
 ├── languages/                  # 翻译文件
-├── tests/                      # PHPUnit / WordPress 测试
-├── e2e/                        # Playwright 后台旅程
+├── tests/                      # PHPUnit / WordPress 与 Playwright E2E 测试
+│   ├── Unit/
+│   └── e2e/
 └── vendor/                     # Composer 依赖
 ```
 
@@ -89,12 +91,12 @@ citeoryx/
   → 在优化工作台处理
   → 人工审核发布
   → 提交更新通知
-  → 观察 7 / 28 / 90 天效果
+  → 观察 7 / 28 天效果
 ```
 
 ### 后台扫描任务
 
-`POST /scans` 创建 `cx_scan_runs` 记录并立即返回。Action Scheduler 可用时使用异步 Action；否则使用 WordPress 单次 Cron。每个任务最多处理 50 条内容，完成一批后保存游标并继续排队，前端通过 `GET /scans/{id}` 轮询 `queued` / `running` / `completed` / `failed` 状态。
+`POST /scans` 创建 `cx_scan_runs` 记录并立即返回。Action Scheduler 可用时使用异步 Action；否则使用 WordPress 单次 Cron。每个任务最多处理 50 条内容，完成一批后保存游标并继续排队，前端通过 `GET /scans/{id}` 轮询 `queued` / `running` / `completed` / `failed` / `cancelled` 状态。
 
 ### 邮件周报
 
@@ -106,7 +108,9 @@ citeoryx/
 |---|---|
 | 正式名称 | Citeoryx |
 | WordPress 目录名 | `citeoryx` |
-| PHP 类、接口、常量前缀 | `CX_` |
+| PHP 类、接口 | 纯 PSR-4，无前缀 |
+| PHP 全局常量前缀 | `CITEORYX_` |
+| Issue Code 前缀 | `CX_` |
 | PHP 命名空间 | `Citeoryx\` |
 | 函数、Hook、Option 前缀 | `citeoryx_` |
 | 数据库表前缀 | `{wp_prefix}cx_` |

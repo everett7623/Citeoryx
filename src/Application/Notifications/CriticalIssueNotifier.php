@@ -66,7 +66,10 @@ class CriticalIssueNotifier {
 			return $this->record_status( 'skipped', __( '严重问题集合未变化，已跳过重复通知。', 'citeoryx' ), '', count( $issues ) );
 		}
 
-		$recipient = sanitize_email( (string) ( $settings['notification_email'] ?? get_option( 'admin_email' ) ) );
+		$configured_email = isset( $settings['notification_email'] ) && is_string( $settings['notification_email'] )
+			? trim( $settings['notification_email'] )
+			: '';
+		$recipient        = sanitize_email( '' !== $configured_email ? $configured_email : (string) get_option( 'admin_email' ) );
 		if ( ! is_email( $recipient ) ) {
 			return $this->record_status( 'failed', __( '通知邮箱地址无效。', 'citeoryx' ), $recipient, count( $issues ) );
 		}

@@ -86,6 +86,11 @@ class ContentScanner {
 
 		$robots = $seo->get_robots( $post_id );
 
+		$img_tags    = (int) preg_match_all( '/<img\b/i', $post->post_content );
+		$image_count = $img_tags > 0
+			? $img_tags
+			: (int) preg_match_all( '/<!--\s*wp:image\b/i', $post->post_content );
+
 		$metadata = array(
 			'title'           => $seo->get_title( $post_id ) ?: $post->post_title,
 			'excerpt'         => $post->post_excerpt,
@@ -93,7 +98,7 @@ class ContentScanner {
 			'word_count'      => $word_count,
 			'block_count'     => count( $this->parser->parse_blocks( $post->post_content ) ),
 			'headings'        => $headings,
-			'image_count'     => substr_count( $post->post_content, '<img' ) + substr_count( $post->post_content, 'wp:image' ),
+			'image_count'     => $image_count,
 			'internal_links'  => 0,
 			'external_links'  => 0,
 			'seo_plugin'      => $this->seo_factory->detect(),
@@ -109,37 +114,60 @@ class ContentScanner {
 		if ( ! $item->id ) {
 			$item->id = $this->content_repo->save( $item );
 		}
+		if ( ! $item->id || $item->id <= 0 ) {
+			return null;
+		}
 
 		$this->link_repo->backfill_target_content_id( $item->id, $item->url_hash );
-		$this->link_repo->delete_by_source( $item->id );
+		$alt_hash = $this->alternate_slash_hash( $canonical );
+		if ( $alt_hash && $alt_hash !== $item->url_hash ) {
+			$this->link_repo->backfill_target_content_id( $item->id, $alt_hash );
+		}
 
-		$site_host = strtolower( (string) wp_parse_url( home_url(), PHP_URL_HOST ) );
+		$seen_hashes     = array();
+		$canonical_match = $this->normalize_url_for_matching( $canonical );
 
 		foreach ( $links as $link_data ) {
-			$url = $link_data['url'];
-			if ( ! $this->is_trackable_url( $url ) ) {
+			$url = trim( $link_data['url'] );
+			if ( '' === $url || 0 === strpos( $url, '#' ) || ! $this->is_trackable_url( $url ) ) {
 				continue;
 			}
 			$resolved = $this->resolve_url( $url, $canonical );
 			if ( ! $resolved ) {
 				continue;
 			}
-			$resolved_host = strtolower( (string) wp_parse_url( $resolved, PHP_URL_HOST ) );
-			$is_internal   = $site_host && $resolved_host === $site_host;
+
+			$is_internal = $this->is_internal_url( $resolved );
+			$target_item = null;
+			$stored_url  = $resolved;
 
 			if ( $is_internal ) {
+				$normalized_internal = $this->normalize_url_for_matching( $resolved );
+				if ( '' !== $canonical_match && $normalized_internal === $canonical_match ) {
+					// Skip self-links so a post cannot satisfy inbound link checks by linking to itself.
+					continue;
+				}
+				$stored_url  = $normalized_internal ?: $resolved;
+				$target_item = $this->find_target_content( $stored_url );
+				if ( $target_item && $target_item->id === $item->id ) {
+					continue;
+				}
+				if ( $target_item && ! empty( $target_item->canonical_url ) ) {
+					$stored_url = $target_item->canonical_url;
+				}
 				$metadata['internal_links'] = ( $metadata['internal_links'] ?? 0 ) + 1;
 			} else {
 				$metadata['external_links'] = ( $metadata['external_links'] ?? 0 ) + 1;
 			}
 
-			$target_item = $this->content_repo->find_by_url_hash( md5( $resolved ) );
+			$target_hash   = md5( $stored_url );
+			$seen_hashes[] = $target_hash;
 
 			$link                    = new Link();
 			$link->source_content_id = $item->id;
 			$link->target_content_id = $target_item ? $target_item->id : null;
-			$link->target_url        = $resolved;
-			$link->target_url_hash   = md5( $resolved );
+			$link->target_url        = $stored_url;
+			$link->target_url_hash   = $target_hash;
 			$link->anchor_text       = $link_data['anchor'];
 			$link->link_context      = 'content';
 			$link->rel_flags         = $link_data['rel'];
@@ -148,6 +176,8 @@ class ContentScanner {
 
 			$this->link_repo->save( $link );
 		}
+
+		$this->link_repo->delete_stale_by_source( $item->id, $seen_hashes );
 
 		$item->metadata = $metadata;
 		$this->content_repo->save( $item );
@@ -383,34 +413,194 @@ class ContentScanner {
 	}
 
 	/**
-	 * Resolve relative URL.
+	 * Resolve a relative or protocol-relative URL against a base URL (RFC 3986).
 	 *
-	 * @param string $url URL.
-	 * @param string $base Base URL.
+	 * @param string $url  Raw link URL.
+	 * @param string $base Base document URL.
 	 * @return string
 	 */
 	private function resolve_url( string $url, string $base ): string {
 		$url = trim( $url );
-		if ( '' === $url ) {
+		if ( '' === $url || 0 === strpos( $url, '#' ) ) {
 			return '';
 		}
-		if ( strpos( $url, '#' ) === 0 ) {
-			return $base . $url;
-		}
-		if ( strpos( $url, '//' ) === 0 ) {
-			$scheme = wp_parse_url( $base, PHP_URL_SCHEME ) ?: ( is_ssl() ? 'https' : 'http' );
+
+		$base_parts = wp_parse_url( $base );
+		$scheme     = strtolower( (string) ( $base_parts['scheme'] ?? ( is_ssl() ? 'https' : 'http' ) ) );
+		$host       = strtolower( (string) ( $base_parts['host'] ?? '' ) );
+		$port       = isset( $base_parts['port'] ) ? ':' . $base_parts['port'] : '';
+		$origin     = '' !== $host ? $scheme . '://' . $host . $port : untrailingslashit( home_url() );
+
+		if ( 0 === strpos( $url, '//' ) ) {
 			return $scheme . ':' . $url;
 		}
-		if ( in_array( wp_parse_url( $url, PHP_URL_SCHEME ), array( 'http', 'https' ), true ) ) {
+		$url_scheme = wp_parse_url( $url, PHP_URL_SCHEME );
+		if ( is_string( $url_scheme ) && in_array( strtolower( $url_scheme ), array( 'http', 'https' ), true ) ) {
 			return $url;
 		}
-		if ( strpos( $url, '/' ) === 0 && strpos( $url, '//' ) !== 0 ) {
-			return home_url( $url );
+		if ( 0 === strpos( $url, '/' ) ) {
+			return $origin . $this->normalize_path( $url );
 		}
-		if ( strpos( $url, '?' ) === 0 ) {
-			return $base . $url;
+		if ( 0 === strpos( $url, '?' ) ) {
+			$base_without_query = strtok( $base, '?#' );
+			return ( false !== $base_without_query ? $base_without_query : $base ) . $url;
 		}
-		return home_url( '/' . ltrim( $url, '/' ) );
+
+		$base_path = (string) ( $base_parts['path'] ?? '/' );
+		$base_dir  = '/' === substr( $base_path, -1 ) ? $base_path : dirname( $base_path ) . '/';
+		return $origin . $this->normalize_path( $base_dir . $url );
+	}
+
+	/**
+	 * Collapse dot segments in a URL path.
+	 *
+	 * @param string $path URL path (optionally with query/fragment).
+	 * @return string
+	 */
+	private function normalize_path( string $path ): string {
+		$suffix = '';
+		$split  = strcspn( $path, '?#' );
+		if ( $split < strlen( $path ) ) {
+			$suffix = substr( $path, $split );
+			$path   = substr( $path, 0, $split );
+		}
+
+		$trailing = strlen( $path ) > 1 && '/' === substr( $path, -1 );
+		$segments = array();
+		foreach ( explode( '/', $path ) as $segment ) {
+			if ( '' === $segment || '.' === $segment ) {
+				continue;
+			}
+			if ( '..' === $segment ) {
+				array_pop( $segments );
+				continue;
+			}
+			$segments[] = $segment;
+		}
+
+		$normalized = '/' . implode( '/', $segments );
+		if ( $trailing && '/' !== $normalized ) {
+			$normalized .= '/';
+		}
+
+		return $normalized . $suffix;
+	}
+
+	/**
+	 * Determine whether a resolved URL belongs to this WordPress installation.
+	 *
+	 * @param string $url Resolved absolute URL.
+	 * @return bool
+	 */
+	private function is_internal_url( string $url ): bool {
+		$home_parts = wp_parse_url( home_url() );
+		$url_parts  = wp_parse_url( $url );
+		if ( ! is_array( $home_parts ) || ! is_array( $url_parts ) ) {
+			return false;
+		}
+
+		$home_host = strtolower( (string) ( $home_parts['host'] ?? '' ) );
+		$url_host  = strtolower( (string) ( $url_parts['host'] ?? '' ) );
+		if ( '' === $home_host || $home_host !== $url_host ) {
+			return false;
+		}
+
+		$home_port = (int) ( $home_parts['port'] ?? ( 'https' === strtolower( (string) ( $home_parts['scheme'] ?? '' ) ) ? 443 : 80 ) );
+		$url_port  = (int) ( $url_parts['port'] ?? ( 'https' === strtolower( (string) ( $url_parts['scheme'] ?? '' ) ) ? 443 : 80 ) );
+		if ( $home_port !== $url_port ) {
+			return false;
+		}
+
+		$home_path = trim( (string) ( $home_parts['path'] ?? '' ), '/' );
+		if ( '' === $home_path ) {
+			return true;
+		}
+
+		$url_path = trim( (string) ( $url_parts['path'] ?? '' ), '/' );
+		return $url_path === $home_path || str_starts_with( $url_path, $home_path . '/' );
+	}
+
+	/**
+	 * Normalize an internal URL for deterministic matching (strip fragment & tracking params, lowercase host).
+	 *
+	 * @param string $url Internal URL.
+	 * @return string
+	 */
+	private function normalize_url_for_matching( string $url ): string {
+		$parts = wp_parse_url( $url );
+		if ( ! is_array( $parts ) || empty( $parts['host'] ) ) {
+			return $url;
+		}
+
+		$home_scheme = strtolower( (string) ( wp_parse_url( home_url(), PHP_URL_SCHEME ) ?: 'https' ) );
+		$host        = strtolower( (string) $parts['host'] );
+		$port        = isset( $parts['port'] ) ? ':' . $parts['port'] : '';
+		$path        = $this->normalize_path( (string) ( $parts['path'] ?? '/' ) );
+		$query       = '';
+
+		if ( isset( $parts['query'] ) && '' !== $parts['query'] ) {
+			parse_str( $parts['query'], $params );
+			$filtered = array();
+			foreach ( $params as $key => $value ) {
+				$lower_key = strtolower( (string) $key );
+				if ( str_starts_with( $lower_key, 'utm_' ) || in_array( $lower_key, array( 'fbclid', 'gclid', 'msclkid' ), true ) ) {
+					continue;
+				}
+				$filtered[ $key ] = $value;
+			}
+			if ( ! empty( $filtered ) ) {
+				ksort( $filtered );
+				$query = '?' . http_build_query( $filtered );
+			}
+		}
+
+		return $home_scheme . '://' . $host . $port . $path . $query;
+	}
+
+	/**
+	 * Look up an internal target content item tolerating trailing-slash differences.
+	 *
+	 * @param string $url Normalized internal URL.
+	 * @return ContentItem|null
+	 */
+	private function find_target_content( string $url ): ?ContentItem {
+		$found = $this->content_repo->find_by_url_hash( md5( $url ) );
+		if ( $found ) {
+			return $found;
+		}
+
+		$alt_hash = $this->alternate_slash_hash( $url );
+		if ( $alt_hash ) {
+			return $this->content_repo->find_by_url_hash( $alt_hash );
+		}
+
+		return null;
+	}
+
+	/**
+	 * Compute the URL hash with the opposite trailing slash on the path component.
+	 *
+	 * @param string $url URL.
+	 * @return string|null
+	 */
+	private function alternate_slash_hash( string $url ): ?string {
+		$parts = wp_parse_url( $url );
+		if ( ! is_array( $parts ) || empty( $parts['host'] ) ) {
+			return null;
+		}
+
+		$scheme = strtolower( (string) ( $parts['scheme'] ?? 'https' ) );
+		$host   = strtolower( (string) $parts['host'] );
+		$port   = isset( $parts['port'] ) ? ':' . $parts['port'] : '';
+		$path   = (string) ( $parts['path'] ?? '/' );
+		$query  = isset( $parts['query'] ) && '' !== $parts['query'] ? '?' . $parts['query'] : '';
+
+		if ( '/' === $path ) {
+			return null;
+		}
+
+		$alt_path = '/' === substr( $path, -1 ) ? rtrim( $path, '/' ) : $path . '/';
+		return md5( $scheme . '://' . $host . $port . $alt_path . $query );
 	}
 
 	/**

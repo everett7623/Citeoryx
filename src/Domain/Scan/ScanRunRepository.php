@@ -87,21 +87,27 @@ class ScanRunRepository {
 	public function find_running( int $stale_seconds = self::STALE_RUN_TIMEOUT ): ?ScanRun {
 		global $wpdb;
 
-		$row = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM %i WHERE status IN ('queued', 'running') ORDER BY id DESC LIMIT 1", $this->table() ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
-		if ( ! $row ) {
+		$rows = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM %i WHERE status IN ('queued', 'running') ORDER BY id DESC", $this->table() ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		if ( empty( $rows ) ) {
 			return null;
 		}
 
-		$run = ScanRun::from_row( $row );
-		if ( $stale_seconds > 0 && $this->is_stale_run( $run, $stale_seconds ) ) {
-			$this->mark_failed(
-				(int) $run->id,
-				__( '扫描任务长时间无进展，已自动标记为失败以便重新发起扫描。', 'citeoryx' )
-			);
-			return null;
+		$active = null;
+		foreach ( $rows as $row ) {
+			$run = ScanRun::from_row( $row );
+			if ( $stale_seconds > 0 && $this->is_stale_run( $run, $stale_seconds ) ) {
+				$this->mark_failed(
+					(int) $run->id,
+					__( '扫描任务长时间无进展，已自动标记为失败以便重新发起扫描。', 'citeoryx' )
+				);
+				continue;
+			}
+			if ( null === $active ) {
+				$active = $run;
+			}
 		}
 
-		return $run;
+		return $active;
 	}
 
 	/**
@@ -183,16 +189,16 @@ class ScanRunRepository {
 	}
 
 	/**
-	 * Update progress.
+	 * Update progress only while the scan run is still actively running.
 	 *
-	 * @param int    $id Scan run ID.
-	 * @param int    $processed Processed count.
-	 * @param int    $failed Failed count.
-	 * @param string $status Status.
+	 * @param int      $id Scan run ID.
+	 * @param int      $processed Processed count.
+	 * @param int      $failed Failed count.
+	 * @param string   $status Status.
 	 * @param int|null $total Total count when known.
-	 * @return void
+	 * @return bool True when the active run row was updated.
 	 */
-	public function update_progress( int $id, int $processed, int $failed, string $status, ?int $total = null ): void {
+	public function update_progress( int $id, int $processed, int $failed, string $status, ?int $total = null ): bool {
 		global $wpdb;
 
 		$data    = array(
@@ -214,13 +220,20 @@ class ScanRunRepository {
 		$updated = $wpdb->update( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
 			$this->table(),
 			$data,
-			array( 'id' => $id ),
+			array(
+				'id'     => $id,
+				'status' => 'running',
+			),
 			$formats,
-			array( '%d' )
+			array( '%d', '%s' )
 		);
 		if ( false !== $updated && $updated > 0 ) {
 			RestResponseCache::invalidate();
+			return true;
 		}
+
+		$current = $this->find( $id );
+		return null !== $current && $current->status === $status && 'running' === $status;
 	}
 
 	/**
@@ -255,12 +268,17 @@ class ScanRunRepository {
 	public function mark_failed( int $id, string $message ): void {
 		global $wpdb;
 
+		$clean_message = sanitize_text_field( $message );
+		$truncated     = function_exists( 'mb_substr' )
+			? mb_substr( $clean_message, 0, 2000 )
+			: substr( $clean_message, 0, 2000 );
+
 		$updated = $wpdb->update( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
 			$this->table(),
 			array(
 				'status'      => 'failed',
 				'finished_at' => current_time( 'mysql' ),
-				'error_log'   => substr( sanitize_text_field( $message ), 0, 2000 ),
+				'error_log'   => $truncated,
 			),
 			array( 'id' => $id ),
 			array( '%s', '%s', '%s' ),
@@ -281,7 +299,9 @@ class ScanRunRepository {
 	public function list( int $page = 1, int $per_page = 20 ): array {
 		global $wpdb;
 
-		$offset = ( $page - 1 ) * $per_page;
+		$page     = max( 1, $page );
+		$per_page = max( 1, min( 100, $per_page ) );
+		$offset   = ( $page - 1 ) * $per_page;
 		$total  = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM %i', $this->table() ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
 
 		$rows = $wpdb->get_results( // phpcs:ignore WordPress.DB.DirectDatabaseQuery

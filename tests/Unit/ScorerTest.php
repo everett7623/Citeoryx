@@ -74,4 +74,29 @@ class ScorerTest extends WP_UnitTestCase {
 		$ai = ( new AiReadinessScorer() )->score( $item );
 		$this->assertLessThan( 100, $ai['components']['structure_extract'] );
 	}
+
+	public function test_health_scorer_uses_search_metrics_for_high_confidence_and_ignores_zero_dates(): void {
+		$item              = new ContentItem();
+		$item->modified_at = '0000-00-00 00:00:00';
+		$item->metadata    = array(
+			'word_count'     => 700,
+			'author_id'      => 1,
+			'internal_links' => 2,
+			'headings'       => array( 2 => 2 ),
+		);
+
+		$scored = ( new HealthScorer() )->score(
+			$item,
+			array(),
+			array(
+				'has_data'    => true,
+				'impressions' => 120.0,
+				'clicks'      => 12.0,
+			)
+		);
+
+		$this->assertSame( 'high', $scored['confidence'] );
+		$this->assertSame( 100, $scored['components']['freshness'] );
+		$this->assertSame( 100.0, $scored['score'] );
+	}
 }

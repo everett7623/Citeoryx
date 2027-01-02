@@ -4,11 +4,12 @@
 /tests/coverage/
 /coverage/
 /output/
-/e2e/.auth/
+/dist/
 /playwright-report/
 /test-results/
 /.wp-env/
 /.cache/
+/.agents/
 .phpunit.result.cache
 .env
 *.log

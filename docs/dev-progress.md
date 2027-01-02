@@ -19,7 +19,9 @@
   - `GET /dashboard` 总览数据
   - `GET /content` / `/content/{id}` / `POST /content/{id}/scan` 内容资产
   - `GET /issues` / `PATCH /issues/{id}` 问题管理
-  - `POST /scans` / `GET /scans/{id}` 扫描任务
+  - `POST /scans` / `GET /scans/{id}` / `POST /scans/{id}/cancel` 扫描任务与手动取消
+  - `GET /planning/opportunities` / `GET /planning/calendar` / `POST /planning/reviews/{id}/complete` 内容规划与复核日历
+  - `/integrations/gsc/*`、`/integrations/bing/*`、`/integrations/ai/*` 外部集成与 AI 分析任务
 - `GET /reports/summary` 内容评分、问题分布与最近扫描汇总
 - `/dashboard` 与 `/reports/summary` 使用 5 分钟版本化 Transient 缓存，内容、问题、扫描、指标和 SEO 插件状态写入触发同请求合并失效
 - `GET /settings` / `POST /settings` 站点画像与设置
@@ -33,7 +35,7 @@
 - Settings 接口提供完整性状态、真实内容类型选项和服务端字段校验
 
 ### 后台 React UI
-- 总览、内容资产、问题与机会、优化器、集成、报告、设置七个标签页
+- 总览、内容资产、问题与机会、内容规划、优化器、集成、报告、设置八个标签页
 - 引导页 (`Onboarding.js`)：首次使用强制完成完整站点画像，保存后直接进入后台
 - CSV 导出（内容资产、问题列表）
 - 激活后自动跳转到插件页面
@@ -65,7 +67,7 @@
 - 数据库 `cx_links` 新增 `last_error` 字段
 
 ### 外部集成
-- SEO 插件适配器：Yoast SEO / Rank Math / AIOSEO
+- SEO 插件适配器：Yoast SEO / Rank Math / AIOSEO / SEOPress（均保持只读适配，不输出前台 SEO 标签）
 - Google Search Console：OAuth 2.0 授权、token 自动刷新、站点列表、站点指标与 URL 查询词读取
 - OpenAI / DeepSeek：通过 Chat Completions API 生成内容优化建议与 AI 可发现性分析
 - Anthropic：通过 Messages API 生成内容优化建议与 AI 可发现性分析
@@ -83,8 +85,8 @@
 - 站点报告及 CSV 已显示本地 28 天搜索点击与展现聚合
 
 ### CLI
-- `wp citeoryx scan full`
-- `wp citeoryx scan post <id>`
+- `wp citeoryx full`
+- `wp citeoryx analyze <id>`
 
 ### 其他
 - 隐私 API 导出/擦除
@@ -219,7 +221,7 @@
 - 复制整个 `citeoryx` 目录到 `wp-content/plugins/`
 - 后台启用插件
 - 完成引导页站点画像
-- 在“总览”页启动首次扫描，或运行 `wp citeoryx scan full`
+- 在“总览”页启动首次扫描，或运行 `wp citeoryx full`
 - 已扫描内容可在“优化器”中生成优化建议
 
 ## 已知限制

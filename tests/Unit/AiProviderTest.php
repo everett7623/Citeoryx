@@ -39,6 +39,7 @@ class AiProviderTest extends WP_UnitTestCase {
 				'anthropic_api_key',
 				'deepseek_api_key',
 				'openai_compatible_api_key',
+				'openai_responses_api_key',
 				'anthropic_compatible_api_key',
 			) as $key_name
 		) {

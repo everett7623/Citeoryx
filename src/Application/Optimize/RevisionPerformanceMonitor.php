@@ -90,13 +90,17 @@ class RevisionPerformanceMonitor {
 			$before         = $baseline[ $source ] ?? $this->empty_aggregate();
 			$after          = $current[ $source ] ?? $this->empty_aggregate();
 			$comparable     = $before['days_with_data'] > 0 && $after['days_with_data'] > 0;
+			$days_aligned   = $before['days_with_data'] === $after['days_with_data'];
 			$has_comparison = $has_comparison || $comparable;
 			$comparisons[]  = array(
-				'source'   => $source,
-				'state'    => $comparable ? 'ready' : 'unavailable',
-				'baseline' => $before,
-				'current'  => $after,
-				'delta'    => $this->delta( $before, $after ),
+				'source'              => $source,
+				'state'               => $comparable ? 'ready' : 'unavailable',
+				'days_aligned'        => $days_aligned,
+				'partial_data'        => $comparable && $after['days_with_data'] < $before['days_with_data'],
+				'baseline'            => $before,
+				'current'             => $after,
+				'delta'               => $this->delta( $before, $after ),
+				'daily_average_delta' => $this->daily_average_delta( $before, $after ),
 			);
 		}
 
@@ -144,6 +148,33 @@ class RevisionPerformanceMonitor {
 				: null;
 		}
 		return $delta;
+	}
+
+	/**
+	 * Compute per-day average deltas so unequal day counts (e.g., 3-day GSC lag) stay interpretable.
+	 *
+	 * @param array<string, float|int|null> $baseline Baseline aggregate.
+	 * @param array<string, float|int|null> $current  Current aggregate.
+	 * @return array<string, float|null>
+	 */
+	private function daily_average_delta( array $baseline, array $current ): array {
+		$before_days = (int) ( $baseline['days_with_data'] ?? 0 );
+		$after_days  = (int) ( $current['days_with_data'] ?? 0 );
+		if ( $before_days <= 0 || $after_days <= 0 ) {
+			return array(
+				'impressions' => null,
+				'clicks'      => null,
+			);
+		}
+
+		$result = array();
+		foreach ( array( 'impressions', 'clicks' ) as $field ) {
+			$result[ $field ] = null !== $baseline[ $field ] && null !== $current[ $field ]
+				? round( ( (float) $current[ $field ] / $after_days ) - ( (float) $baseline[ $field ] / $before_days ), 2 )
+				: null;
+		}
+
+		return $result;
 	}
 
 	/**

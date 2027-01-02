@@ -61,7 +61,7 @@ class AiContentAnalyzer {
 		$issues_result = $this->issue_repo->list(
 			array(
 				'content_id' => $content_id,
-				'status'     => 'open',
+				'statuses'   => array( 'open', 'in_progress' ),
 			),
 			1,
 			20
@@ -72,7 +72,8 @@ class AiContentAnalyzer {
 		if ( $item->object_id && 'post' === $item->object_type ) {
 			$post = get_post( $item->object_id );
 			if ( $post ) {
-				$post_content = wp_strip_all_tags( $post->post_content, true );
+				$raw_content  = function_exists( 'strip_shortcodes' ) ? strip_shortcodes( $post->post_content ) : $post->post_content;
+				$post_content = wp_strip_all_tags( $raw_content, true );
 			}
 		}
 
@@ -125,13 +126,18 @@ class AiContentAnalyzer {
 				continue;
 			}
 
-			$priority = sanitize_key( (string) ( $suggestion['priority'] ?? 'medium' ) );
-			$category = sanitize_key( (string) ( $suggestion['category'] ?? 'content' ) );
-			$items[]  = array(
+			$priority    = sanitize_key( (string) ( $suggestion['priority'] ?? 'medium' ) );
+			$category    = sanitize_key( (string) ( $suggestion['category'] ?? 'content' ) );
+			$title       = sanitize_text_field( (string) ( $suggestion['title'] ?? '' ) );
+			$description = sanitize_textarea_field( (string) ( $suggestion['description'] ?? '' ) );
+			if ( '' === $title && '' === $description ) {
+				continue;
+			}
+			$items[] = array(
 				'priority'    => in_array( $priority, array( 'high', 'medium', 'low' ), true ) ? $priority : 'medium',
 				'category'    => in_array( $category, $categories, true ) ? $category : 'general',
-				'title'       => sanitize_text_field( (string) ( $suggestion['title'] ?? '' ) ),
-				'description' => sanitize_textarea_field( (string) ( $suggestion['description'] ?? '' ) ),
+				'title'       => $title,
+				'description' => $description,
 			);
 		}
 

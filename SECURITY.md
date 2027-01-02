@@ -24,7 +24,7 @@
 - 外部请求通过 `wp_safe_remote_*` 执行，并实施 SSRF 防护；
 - API Key 优先通过 `wp-config.php` 常量或环境变量配置；
 - 存储的 API Key 使用 Sodium / OpenSSL 加密；
-- 后台只显示掩码后的 API Key；
+- REST 响应仅返回密钥是否已配置的布尔标志，不返回密钥原文或掩码片段；
 - 日志中禁止记录完整 API Key；
 - 所有数据库操作使用 Prepared Statements。
 
@@ -35,6 +35,6 @@
 | GSC 数据延迟 | 明确数据截止日期，不显示“实时” |
 | AI 建议幻觉 | 默认不自动发布，标注待核实事实 |
 | Schema 重复 | 默认只读适配，不重复输出前台 JSON-LD |
-| Cron 不稳定 | Action Scheduler + Site Health 检测 |
+| Cron 不稳定 | Action Scheduler（回退 WP-Cron）+ 僵死任务超时自动回收与手动取消 |
 | 大站点资源 | 分批、锁、限速、增量扫描 |
 | 第三方 API 变更 | Adapter + 能力检测 + 降级 |

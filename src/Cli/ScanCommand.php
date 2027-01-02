@@ -10,6 +10,7 @@ namespace Citeoryx\Cli;
 use Citeoryx\Application\Scan\ContentScanner;
 use Citeoryx\Application\Analyze\IssueEngine;
 use Citeoryx\Core\Container;
+use Citeoryx\Infrastructure\Cache\RestResponseCache;
 
 if ( ! defined( 'WP_CLI' ) ) {
 	return;
@@ -33,13 +34,14 @@ class ScanCommand extends \WP_CLI_Command {
 	 *
 	 * ## EXAMPLES
 	 *
-	 *     wp citeoryx scan --post-type=post,page --analyze
+	 *     wp citeoryx full --post-type=post,page --analyze
 	 *
-	 * @param array<string> $args Positional args.
+	 * @param array<string>        $args Positional args.
 	 * @param array<string, mixed> $assoc_args Associative args.
 	 * @return void
 	 */
 	public function full( array $args, array $assoc_args ): void {
+		unset( $args );
 		$container = new Container();
 		$scanner   = $container->get( ContentScanner::class );
 		$engine    = $container->get( IssueEngine::class );
@@ -72,6 +74,9 @@ class ScanCommand extends \WP_CLI_Command {
 			/* translators: %d: Number of content items analyzed. */
 			\WP_CLI::success( sprintf( __( 'Analyzed %d content items.', 'citeoryx' ), $analyzed ) );
 		}
+
+		RestResponseCache::invalidate();
+		RestResponseCache::flush();
 	}
 
 	/**
@@ -79,13 +84,14 @@ class ScanCommand extends \WP_CLI_Command {
 	 *
 	 * ## EXAMPLES
 	 *
-	 *     wp citeoryx scan analyze
+	 *     wp citeoryx analyze
 	 *
-	 * @param array<string> $args Positional args.
+	 * @param array<string>        $args Positional args.
 	 * @param array<string, mixed> $assoc_args Associative args.
 	 * @return void
 	 */
 	public function analyze( array $args, array $assoc_args ): void {
+		unset( $args, $assoc_args );
 		$container    = new Container();
 		$engine       = $container->get( IssueEngine::class );
 		$content_repo = $container->get( \Citeoryx\Domain\Content\ContentRepository::class );
@@ -105,6 +111,9 @@ class ScanCommand extends \WP_CLI_Command {
 				++$analyzed;
 			}
 		}
+
+		RestResponseCache::invalidate();
+		RestResponseCache::flush();
 
 		/* translators: %d: Number of content items analyzed. */
 		\WP_CLI::success( sprintf( __( 'Analyzed %d content items.', 'citeoryx' ), $analyzed ) );

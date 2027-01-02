@@ -42,12 +42,21 @@ class ReportsController extends BaseController {
 	}
 
 	/**
-	 * Check report access.
+	 * Check report access (export requests additionally require EXPORT_DATA).
 	 *
+	 * @param WP_REST_Request|null $request Request.
 	 * @return bool
 	 */
-	public function get_permissions_check(): bool {
-		return $this->check_cap( Capabilities::VIEW_DASHBOARD );
+	public function get_permissions_check( ?WP_REST_Request $request = null ): bool {
+		if ( ! $this->check_cap( Capabilities::VIEW_DASHBOARD ) ) {
+			return false;
+		}
+
+		if ( $request && rest_sanitize_boolean( $request->get_param( 'export' ) ) ) {
+			return $this->check_cap( Capabilities::EXPORT_DATA );
+		}
+
+		return true;
 	}
 
 	/**

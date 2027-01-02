@@ -25,6 +25,7 @@ class OpenAiResponsesCompatibilityTest extends WP_UnitTestCase {
 		parent::set_up();
 		remove_all_filters( 'pre_http_request' );
 		OpenAiCompatibleProvider::delete_api_key();
+		OpenAiResponsesProvider::delete_api_key();
 		OpenAiResponsesProvider::save_api_key( 'responses-test-key' );
 	}
 
@@ -36,6 +37,7 @@ class OpenAiResponsesCompatibilityTest extends WP_UnitTestCase {
 	public function tear_down(): void {
 		remove_all_filters( 'pre_http_request' );
 		OpenAiCompatibleProvider::delete_api_key();
+		OpenAiResponsesProvider::delete_api_key();
 		parent::tear_down();
 	}
 
@@ -84,6 +86,7 @@ class OpenAiResponsesCompatibilityTest extends WP_UnitTestCase {
 	 * @return void
 	 */
 	public function test_html_control_panel_response_has_specific_error(): void {
+		OpenAiCompatibleProvider::save_api_key( 'compatible-test-key' );
 		$this->mock_http_response(
 			'<!doctype html><html><body>private dashboard content</body></html>',
 			'text/html; charset=utf-8'
@@ -95,6 +98,42 @@ class OpenAiResponsesCompatibilityTest extends WP_UnitTestCase {
 		$this->assertStringContainsString( 'HTML', $result['message'] );
 		$this->assertStringContainsString( '控制面板', $result['message'] );
 		$this->assertStringNotContainsString( 'private dashboard content', $result['message'] );
+	}
+
+	/**
+	 * OpenAI Responses and OpenAI Compatible providers must keep separate encrypted keys.
+	 *
+	 * @return void
+	 */
+	public function test_responses_and_compatible_keys_are_isolated(): void {
+		OpenAiCompatibleProvider::save_api_key( 'compat-secret-key' );
+		OpenAiResponsesProvider::save_api_key( 'responses-secret-key' );
+
+		$this->assertTrue( OpenAiCompatibleProvider::has_api_key() );
+		$this->assertTrue( OpenAiResponsesProvider::has_api_key() );
+
+		OpenAiCompatibleProvider::delete_api_key();
+		$this->assertFalse( OpenAiCompatibleProvider::has_api_key() );
+		$this->assertTrue( OpenAiResponsesProvider::has_api_key() );
+	}
+
+	/**
+	 * Upstream error messages must redact echoed API keys before returning diagnostics.
+	 *
+	 * @return void
+	 */
+	public function test_http_error_redacts_echoed_api_key(): void {
+		$this->mock_http_response(
+			'{"error":{"message":"Incorrect API key provided: responses-test-key"}}',
+			'application/json',
+			401
+		);
+
+		$result = $this->provider()->test_connection();
+
+		$this->assertFalse( $result['valid'] );
+		$this->assertStringNotContainsString( 'responses-test-key', $result['message'] );
+		$this->assertStringContainsString( '[redacted]', $result['message'] );
 	}
 
 	/**

@@ -131,6 +131,13 @@ describe( 'Planning calendar review actions', () => {
 		} );
 		expect( calendarRequests ).toBe( 2 );
 		expect( refreshButton.disabled ).toBe( true );
+		expect(
+			Array.from( container.querySelectorAll( 'button' ) )
+				.filter( ( button ) =>
+					[ '保存中…', '标记已复核' ].includes( button.textContent )
+				)
+				.every( ( button ) => button.disabled )
+		).toBe( true );
 
 		await act( async () => {
 			refreshedCalendar.resolve( { data: calendarData } );

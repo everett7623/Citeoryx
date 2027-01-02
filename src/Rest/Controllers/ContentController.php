@@ -117,7 +117,7 @@ class ContentController extends BaseController {
 
 		$page_param     = $request->get_param( 'page' );
 		$per_page_param = $request->get_param( 'per_page' );
-		$page           = is_scalar( $page_param ) ? max( 1, (int) $page_param ) : 1;
+		$page           = is_scalar( $page_param ) ? min( 100000, max( 1, (int) $page_param ) ) : 1;
 		$per_page       = is_scalar( $per_page_param ) ? min( 100, max( 1, (int) $per_page_param ) ) : 20;
 
 		$result = $repo->list( $filters, $page, $per_page );

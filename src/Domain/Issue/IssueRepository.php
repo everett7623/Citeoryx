@@ -89,13 +89,16 @@ class IssueRepository {
 		);
 
 		if ( $issue->id ) {
-			$wpdb->update( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+			$updated = $wpdb->update( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
 				$this->table(),
 				$data,
 				array( 'id' => $issue->id ),
 				array( '%d', '%s', '%s', '%s', '%s', '%s', '%f', '%f', '%f', '%s', '%s', '%s', '%s', '%s', '%s', '%d' ),
 				array( '%d' )
 			);
+			if ( false === $updated ) {
+				return 0;
+			}
 			RestResponseCache::invalidate();
 			return $issue->id;
 		}
@@ -140,8 +143,14 @@ class IssueRepository {
 	 * @return string
 	 */
 	private function status_for_refresh( Issue $existing ): string {
-		if ( 'ignored' === $existing->status && ( ! $existing->ignored_until || strtotime( $existing->ignored_until ) > time() ) ) {
-			return 'ignored';
+		if ( 'ignored' === $existing->status ) {
+			if ( ! $existing->ignored_until ) {
+				return 'ignored';
+			}
+			$until = date_create_immutable( $existing->ignored_until, wp_timezone() );
+			if ( false !== $until && $until->getTimestamp() > current_datetime()->getTimestamp() ) {
+				return 'ignored';
+			}
 		}
 
 		return in_array( $existing->status, array( 'open', 'in_progress' ), true ) ? $existing->status : 'open';
@@ -158,9 +167,11 @@ class IssueRepository {
 	public function list( array $filters = array(), int $page = 1, int $per_page = 20 ): array {
 		global $wpdb;
 
-		$from  = $this->table() . ' AS issue';
-		$where = array( '1=1' );
-		$args  = array();
+		$page     = max( 1, $page );
+		$per_page = max( 1, min( 100, $per_page ) );
+		$from     = $this->table() . ' AS issue';
+		$where    = array( '1=1' );
+		$args     = array();
 
 		if ( array_key_exists( 'author_id', $filters ) ) {
 			$content_table = $wpdb->prefix . CITEORYX_TABLE_CONTENT_ITEMS;
@@ -170,7 +181,14 @@ class IssueRepository {
 			$args[]        = max( 0, (int) $filters['author_id'] );
 		}
 
-		if ( ! empty( $filters['status'] ) ) {
+		if ( ! empty( $filters['statuses'] ) && is_array( $filters['statuses'] ) ) {
+			$statuses = array_values( array_filter( $filters['statuses'], 'is_string' ) );
+			if ( ! empty( $statuses ) ) {
+				$placeholders = implode( ',', array_fill( 0, count( $statuses ), '%s' ) );
+				$where[]      = "issue.status IN ({$placeholders})";
+				$args         = array_merge( $args, $statuses );
+			}
+		} elseif ( ! empty( $filters['status'] ) ) {
 			$where[] = 'issue.status = %s';
 			$args[]  = $filters['status'];
 		}
@@ -227,22 +245,17 @@ class IssueRepository {
 	public function resolve_by_code( int $content_id, string $issue_code ): void {
 		global $wpdb;
 
-		$updated = $wpdb->update( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
-			$this->table(),
-			array(
-				'status'      => 'resolved',
-				'resolved_at' => current_time( 'mysql' ),
-			),
-			array(
-				'content_id' => $content_id,
-				'issue_code' => $issue_code,
-				'status'     => 'open',
-			),
-			array( '%s', '%s' ),
-			array( '%d', '%s', '%s' )
+		$updated = $wpdb->query( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+			$wpdb->prepare(
+				"UPDATE %i SET status = 'resolved', resolved_at = %s WHERE content_id = %d AND issue_code = %s AND status IN ('open', 'in_progress')",
+				$this->table(),
+				current_time( 'mysql' ),
+				$content_id,
+				$issue_code
+			)
 		);
 
-		if ( false !== $updated && $updated > 0 ) {
+		if ( is_int( $updated ) && $updated > 0 ) {
 			RestResponseCache::invalidate();
 		}
 	}
@@ -321,7 +334,7 @@ class IssueRepository {
 
 		$rows = $wpdb->get_results( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
 			$wpdb->prepare(
-				"SELECT %i AS label, COUNT(*) AS count FROM %i WHERE status = 'open' GROUP BY %i ORDER BY count DESC, %i ASC",
+				"SELECT %i AS label, COUNT(*) AS count FROM %i WHERE status IN ('open', 'in_progress') GROUP BY %i ORDER BY count DESC, %i ASC",
 				$dimension,
 				$this->table(),
 				$dimension,

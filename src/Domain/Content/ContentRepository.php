@@ -217,14 +217,27 @@ class ContentRepository {
 		}
 
 		$data['created_at'] = $now;
-		$wpdb->insert( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		$inserted           = $wpdb->insert( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
 			$this->table(),
 			$data,
 			array( '%d', '%s', '%s', '%s', '%s', '%s', '%s', '%f', '%s', '%f', '%s', '%s', '%s', '%s', '%s', '%d', '%s', '%s', '%s' )
 		);
 		RestResponseCache::invalidate();
 
-		return (int) $wpdb->insert_id;
+		$insert_id = (int) $wpdb->insert_id;
+		if ( false !== $inserted && $insert_id > 0 ) {
+			return $insert_id;
+		}
+
+		// Handle concurrent unique-key race on url_hash by returning the persisted record ID.
+		if ( '' !== $item->url_hash ) {
+			$existing = $this->find_by_url_hash( $item->url_hash );
+			if ( $existing && $existing->id ) {
+				return (int) $existing->id;
+			}
+		}
+
+		return 0;
 	}
 
 	/**
@@ -261,7 +274,9 @@ class ContentRepository {
 	public function list( array $filters = array(), int $page = 1, int $per_page = 20 ): array {
 		global $wpdb;
 
-		$from  = $this->table() . ' AS content';
+		$page     = max( 1, $page );
+		$per_page = max( 1, min( 100, $per_page ) );
+		$from     = $this->table() . ' AS content';
 		$where = array( '1=1' );
 		$args  = array();
 

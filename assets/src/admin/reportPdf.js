@@ -30,18 +30,22 @@ const validateReport = ( data ) => {
 const canvasPage = ( canvas ) =>
 	new Promise( ( resolve, reject ) => {
 		canvas.toBlob(
-			async ( blob ) => {
+			( blob ) => {
 				if ( ! blob ) {
 					reject(
 						new Error( __( 'PDF 页面渲染失败。', 'citeoryx' ) )
 					);
 					return;
 				}
-				resolve( {
-					bytes: new Uint8Array( await blob.arrayBuffer() ),
-					width: PAGE_WIDTH,
-					height: PAGE_HEIGHT,
-				} );
+				blob.arrayBuffer()
+					.then( ( buffer ) => {
+						resolve( {
+							bytes: new Uint8Array( buffer ),
+							width: PAGE_WIDTH,
+							height: PAGE_HEIGHT,
+						} );
+					} )
+					.catch( reject );
 			},
 			'image/jpeg',
 			0.92
@@ -58,7 +62,12 @@ export const createReportPdfBytes = async ( data, siteName = '' ) => {
 		generatedAt: data.generated_at,
 		version: data.plugin?.version || '',
 	} );
-	const images = await Promise.all( pages.map( canvasPage ) );
+	const images = [];
+	for ( const page of pages ) {
+		images.push( await canvasPage( page ) );
+		page.width = 0;
+		page.height = 0;
+	}
 	return buildPdfFromJpegPages( images );
 };
 

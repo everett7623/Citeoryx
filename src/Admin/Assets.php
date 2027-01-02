@@ -46,11 +46,15 @@ class Assets {
 			true
 		);
 
+		if ( function_exists( 'wp_set_script_translations' ) ) {
+			wp_set_script_translations( 'citeoryx-admin', 'citeoryx', CITEORYX_PLUGIN_DIR . 'languages' );
+		}
+
 		wp_enqueue_style(
 			'citeoryx-admin',
 			CITEORYX_PLUGIN_URL . 'assets/build/style-index.css',
 			array( 'wp-components' ),
-			CITEORYX_VERSION
+			$asset['version'] ?? CITEORYX_VERSION
 		);
 
 		$current_user = wp_get_current_user();

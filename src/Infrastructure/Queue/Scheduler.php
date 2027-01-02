@@ -89,7 +89,7 @@ class Scheduler {
 			return;
 		}
 
-		update_option( 'citeoryx_last_change_detection', $window['until'] );
+		update_option( 'citeoryx_last_change_detection', $window['until'], false );
 		delete_option( 'citeoryx_change_detection_window' );
 	}
 
@@ -176,17 +176,22 @@ class Scheduler {
 	 * @return void
 	 */
 	public function run_scan( int $run_id ): void {
-		$run = $this->scan_repo->find( $run_id );
-		if ( ! $run || in_array( $run->status, array( 'completed', 'failed', 'cancelled' ), true ) ) {
+		$lock_option = 'citeoryx_scan_batch_lock_' . $run_id;
+		if ( ! $this->acquire_batch_lock( $lock_option ) ) {
 			return;
 		}
-
-		if ( 'queued' === $run->status && ! $this->scan_repo->mark_running( $run_id ) ) {
-			return;
-		}
-		$run = $this->scan_repo->find( $run_id ) ?: $run;
 
 		try {
+			$run = $this->scan_repo->find( $run_id );
+			if ( ! $run || in_array( $run->status, array( 'completed', 'failed', 'cancelled' ), true ) ) {
+				return;
+			}
+
+			if ( 'queued' === $run->status && ! $this->scan_repo->mark_running( $run_id ) ) {
+				return;
+			}
+			$run = $this->scan_repo->find( $run_id ) ?: $run;
+
 			$config = $run->config;
 			$batch  = $this->scanner->scan_batch_after_id(
 				(array) ( $config['post_types'] ?? array() ),
@@ -218,21 +223,27 @@ class Scheduler {
 			$config['offset']           = $processed;
 			$config['last_activity_at'] = current_time( 'mysql' );
 			$run_status                 = $batch['complete'] ? 'completed' : 'running';
-			$this->scan_repo->update_progress( $run_id, $processed, $failed, $run_status, $run->total_items );
+
+			// Guard against resurrecting a run that was cancelled while this batch executed.
+			$updated = $this->scan_repo->update_progress( $run_id, $processed, $failed, $run_status, $run->total_items );
+			if ( ! $updated ) {
+				return;
+			}
+
+			$run->config = $config;
+			$this->scan_repo->update_config( $run_id, $config );
 
 			if ( $batch['complete'] ) {
 				if ( 'incremental' === $run->scan_type ) {
 					// Preserve edits made while this run was queued or processing.
 					if ( ! empty( $config['scan_started_at'] ) && 0 === $failed ) {
-						update_option( 'citeoryx_last_incremental_scan', $config['scan_started_at'] );
+						update_option( 'citeoryx_last_incremental_scan', $config['scan_started_at'], false );
 					}
 				}
 				do_action( 'citeoryx_scan_completed', $run_id );
 				return;
 			}
 
-			$run->config = $config;
-			$this->scan_repo->update_config( $run_id, $config );
 			if ( ! $this->schedule_run( $run_id ) ) {
 				$this->scan_repo->mark_failed( $run_id, __( '无法继续调度扫描任务。', 'citeoryx' ) );
 			}
@@ -246,7 +257,31 @@ class Scheduler {
 				)
 			);
 			$this->scan_repo->mark_failed( $run_id, $exception->getMessage() );
+		} finally {
+			delete_option( $lock_option );
 		}
+	}
+
+	/**
+	 * Acquire a short-lived non-autoload option lock to avoid duplicate concurrent batch workers.
+	 *
+	 * @param string $lock_option Option key.
+	 * @param int    $ttl_seconds Stale lock expiry in seconds.
+	 * @return bool
+	 */
+	private function acquire_batch_lock( string $lock_option, int $ttl_seconds = 300 ): bool {
+		$now = time();
+		if ( add_option( $lock_option, (string) $now, '', false ) ) {
+			return true;
+		}
+
+		$existing = (int) get_option( $lock_option, 0 );
+		if ( $existing > 0 && ( $now - $existing ) > $ttl_seconds ) {
+			delete_option( $lock_option );
+			return add_option( $lock_option, (string) $now, '', false );
+		}
+
+		return false;
 	}
 
 	/**

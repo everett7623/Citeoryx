@@ -1,4 +1,17 @@
 import { buildReportCsv } from './reportCsv';
+import { buildCsv, csvCell } from './csvExport';
+
+test( 'shared csvCell neutralizes leading formulas, whitespace prefixes, and nulls', () => {
+	expect( csvCell( '=HYPERLINK("https://evil.example","click")' ) ).toBe(
+		'"\'=HYPERLINK(""https://evil.example"",""click"")"'
+	);
+	expect( csvCell( ' +10' ) ).toBe( '"\' +10"' );
+	expect( csvCell( '-50%' ) ).toBe( '"\'-50%"' );
+	expect( csvCell( '@cmd' ) ).toBe( '"\'@cmd"' );
+	expect( csvCell( '\t=1+1' ) ).toBe( '"\'\t=1+1"' );
+	expect( csvCell( null ) ).toBe( '""' );
+	expect( buildCsv( [ [ 'A', '=1+1' ] ] ) ).toBe( '"A","\'=1+1"' );
+} );
 
 test( 'CSV export neutralizes spreadsheet formulas', () => {
 	const csv = buildReportCsv( {

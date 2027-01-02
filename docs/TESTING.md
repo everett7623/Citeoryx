@@ -42,8 +42,9 @@
 - GSC Mock；
 - SEO Plugin Adapters；
 - 数据库迁移；
-- 多语言；
-- WooCommerce 兼容逻辑。
+- 多语言基础检测（Polylang / WordPress Locale）；
+
+后续计划补充：WooCommerce 自定义内容类型与扩展兼容逻辑的专项测试。
 
 ### E2E
 
@@ -89,7 +90,7 @@ npm run env:stop
 E2E 使用 `.wp-env.json` 启动 WordPress 6.6 / PHP 8.0，默认地址为
 `http://localhost:8889`。测试会激活 Citeoryx、重置站点画像、隔离扫描旅程中
 上次运行遗留的活动任务，并使用 wp-env 默认管理员完成真实后台旅程。失败时可在
-`playwright-report/` 和 `test-results/` 查看 HTML 报告、截图、视频和 trace。
+`.cache/playwright-report/` 和 `.cache/test-results/e2e/` 查看 HTML 报告、截图、视频和 trace。
 
 如需改用 wp-env 测试站，页面地址和 WP-CLI 目标必须同时切换：
 
@@ -115,14 +116,22 @@ WordPress 版本 API 对整版发布使用 `X.Y`，而 `wordpress-develop` 使�
 ```xml
 <?xml version="1.0"?>
 <phpunit
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+	xsi:noNamespaceSchemaLocation="https://schema.phpunit.de/9.6/phpunit.xsd"
 	bootstrap="tests/bootstrap.php"
 	colors="true"
+	cacheResultFile=".cache/.phpunit.result.cache"
 >
 	<testsuites>
 		<testsuite name="Unit">
 			<directory suffix="Test.php">tests/Unit</directory>
 		</testsuite>
 	</testsuites>
+	<coverage>
+		<include>
+			<directory suffix=".php">src</directory>
+		</include>
+	</coverage>
 </phpunit>
 ```
 

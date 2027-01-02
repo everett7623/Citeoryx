@@ -207,22 +207,43 @@ class RevisionDraftService {
 		}
 
 		$revision_id = $this->insert_revision( $post, $title, $content, $excerpt );
-		if ( is_wp_error( $revision_id ) ) {
-			return $this->error( 'citeoryx_revision_insert_failed', __( 'WordPress 未能创建修订。', 'citeoryx' ), 500 );
-		}
-		if ( ! $revision_id ) {
+		if ( is_wp_error( $revision_id ) || ! $revision_id ) {
 			return $this->error( 'citeoryx_revision_insert_failed', __( 'WordPress 未能创建修订。', 'citeoryx' ), 500 );
 		}
 
+		$revision = wp_get_post_revision( $revision_id );
+		if ( ! $revision ) {
+			return $this->error( 'citeoryx_revision_missing', __( '修订创建后无法读取。', 'citeoryx' ), 500 );
+		}
+
+		// Hash the persisted revision fields so KSES/balanceTags normalization never breaks post-publish matching.
+		$stored_proposal_hash = $this->fields_hash( $revision->post_title, $revision->post_content, $revision->post_excerpt );
+		if ( hash_equals( $current_hash, $stored_proposal_hash ) ) {
+			wp_delete_post_revision( $revision_id );
+			return $this->error(
+				'citeoryx_revision_unchanged',
+				__( '拟议内容与当前内容相同，无需创建修订。', 'citeoryx' ),
+				400
+			);
+		}
+
+		if ( ! hash_equals( $proposal_hash, $stored_proposal_hash ) ) {
+			$existing_stored = $this->find_existing( $post->ID, $stored_proposal_hash, $current_hash );
+			if ( $existing_stored && (int) $existing_stored->ID !== (int) $revision_id ) {
+				wp_delete_post_revision( $revision_id );
+				return $this->format_revision( $existing_stored, false );
+			}
+		}
+
 		$metadata = array(
-			self::PROPOSAL_HASH_META => $proposal_hash,
+			self::PROPOSAL_HASH_META => $stored_proposal_hash,
 			self::BASE_HASH_META     => $current_hash,
 		);
 		if ( '' !== (string) ( $proposal['summary'] ?? '' ) ) {
 			$metadata[ self::SUMMARY_META ] = (string) $proposal['summary'];
 		}
 		foreach ( $metadata as $key => $value ) {
-			if ( ! add_metadata( 'post', $revision_id, $key, $value, true ) ) {
+			if ( ! add_metadata( 'post', $revision_id, $key, wp_slash( $value ), true ) ) {
 				wp_delete_post_revision( $revision_id );
 				return $this->error(
 					'citeoryx_revision_metadata_failed',
@@ -230,11 +251,6 @@ class RevisionDraftService {
 					500
 				);
 			}
-		}
-
-		$revision = wp_get_post_revision( $revision_id );
-		if ( ! $revision ) {
-			return $this->error( 'citeoryx_revision_missing', __( '修订创建后无法读取。', 'citeoryx' ), 500 );
 		}
 
 		return $this->format_revision( $revision, true );

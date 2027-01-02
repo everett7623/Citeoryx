@@ -1,4 +1,4 @@
-import { useState, useEffect } from '@wordpress/element';
+import { useState, useEffect, useCallback, useRef } from '@wordpress/element';
 import { __ } from '@wordpress/i18n';
 import apiFetch from '@wordpress/api-fetch';
 import { getApiErrorMessage } from '../apiError';
@@ -18,32 +18,62 @@ import {
 	TopIssuesTable,
 } from './ReportTables';
 import { formatReportScore } from '../reportCsv';
+import { categoryLabels, contentStatusLabels, severityLabels } from '../labels';
 
 const Reports = () => {
 	const canExport = Boolean( window.citeoryxAdmin?.user?.canExport );
 	const [ data, setData ] = useState( null );
 	const [ loading, setLoading ] = useState( true );
 	const [ error, setError ] = useState( null );
+	const requestIdRef = useRef( 0 );
+	const mountedRef = useRef( true );
 
-	const fetchReport = () => {
+	useEffect( () => {
+		mountedRef.current = true;
+		return () => {
+			mountedRef.current = false;
+		};
+	}, [] );
+
+	const fetchReport = useCallback( () => {
+		const requestId = ++requestIdRef.current;
 		setLoading( true );
 		setError( null );
 		apiFetch( { path: 'citeoryx/v1/reports/summary' } )
-			.then( ( response ) => setData( response.data ) )
-			.catch( ( err ) =>
-				setError(
-					getApiErrorMessage(
-						err,
-						__( '无法加载报告。', 'citeoryx' )
-					)
-				)
-			)
-			.finally( () => setLoading( false ) );
-	};
+			.then( ( response ) => {
+				if (
+					mountedRef.current &&
+					requestId === requestIdRef.current
+				) {
+					setData( response.data );
+				}
+			} )
+			.catch( ( err ) => {
+				if (
+					mountedRef.current &&
+					requestId === requestIdRef.current
+				) {
+					setError(
+						getApiErrorMessage(
+							err,
+							__( '无法加载报告。', 'citeoryx' )
+						)
+					);
+				}
+			} )
+			.finally( () => {
+				if (
+					mountedRef.current &&
+					requestId === requestIdRef.current
+				) {
+					setLoading( false );
+				}
+			} );
+	}, [] );
 
 	useEffect( () => {
 		fetchReport();
-	}, [] );
+	}, [ fetchReport ] );
 
 	if ( loading && ! data ) {
 		return <Spinner />;
@@ -149,6 +179,7 @@ const Reports = () => {
 						<DistributionTable
 							title={ __( '内容状态', 'citeoryx' ) }
 							items={ data.content.status_counts }
+							labelMap={ contentStatusLabels }
 							emptyLabel={ __(
 								'暂无内容状态数据。',
 								'citeoryx'
@@ -157,11 +188,13 @@ const Reports = () => {
 						<DistributionTable
 							title={ __( '问题严重度', 'citeoryx' ) }
 							items={ data.issues.severity_counts }
+							labelMap={ severityLabels }
 							emptyLabel={ __( '暂无待处理问题。', 'citeoryx' ) }
 						/>
 						<DistributionTable
 							title={ __( '问题分类', 'citeoryx' ) }
 							items={ data.issues.category_counts }
+							labelMap={ categoryLabels }
 							emptyLabel={ __(
 								'暂无问题分类数据。',
 								'citeoryx'
