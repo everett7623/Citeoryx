@@ -277,8 +277,8 @@ class ContentRepository {
 		$page     = max( 1, $page );
 		$per_page = max( 1, min( 100, $per_page ) );
 		$from     = $this->table() . ' AS content';
-		$where = array( '1=1' );
-		$args  = array();
+		$where    = array( '1=1' );
+		$args     = array();
 
 		if ( array_key_exists( 'author_id', $filters ) ) {
 			$from   .= " INNER JOIN {$wpdb->posts} AS posts ON posts.ID = content.object_id AND content.object_type = 'post'";

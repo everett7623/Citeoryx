@@ -271,7 +271,9 @@ test.describe( 'Citeoryx 管理后台关键旅程', () => {
 		expect( revisionPayload.data.workflow.state ).toBe( 'awaiting_review' );
 		expect( revisionPayload.data.workflow.published ).toBe( false );
 		await expect(
-			page.getByText( /修订已创建，可在 WordPress 中比较并审核/ )
+			page
+				.locator( '.citeoryx-admin' )
+				.getByText( /修订已创建，可在 WordPress 中比较并审核/ )
 		).toBeVisible();
 
 		const refreshResponsePromise = page.waitForResponse(
@@ -311,7 +313,9 @@ test.describe( 'Citeoryx 管理后台关键旅程', () => {
 		);
 		expect( publishedPayload.data.editor.workflow.can_verify ).toBe( true );
 		await expect(
-			page.getByText( /提案已应用到公开内容，等待重新扫描验证/ )
+			page
+				.locator( '.citeoryx-revision-workflow' )
+				.getByText( /提案已应用到公开内容，等待重新扫描验证/ )
 		).toBeVisible();
 
 		const scanResponsePromise = page.waitForResponse(

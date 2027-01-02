@@ -14,9 +14,9 @@ use Citeoryx\Infrastructure\Encryption\KeyStore;
  */
 class GoogleOAuth {
 
-	const OPTION_CLIENT     = 'citeoryx_gsc_client';
-	const TOKEN_KEY         = 'gsc_tokens';
-	const CLIENT_SECRET_KEY = 'gsc_client_secret';
+	const OPTION_CLIENT               = 'citeoryx_gsc_client';
+	const TOKEN_KEY                   = 'gsc_tokens';
+	const CLIENT_SECRET_KEY           = 'gsc_client_secret';
 	const TRANSIENT_STATE             = 'citeoryx_gsc_oauth_state';
 	const TRANSIENT_CONNECTION_RESULT = 'citeoryx_gsc_connection_result';
 	const REDIRECT_ACTION             = 'citeoryx_gsc_callback';
