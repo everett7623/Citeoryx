@@ -46,7 +46,7 @@ class PlanningCalendarTest extends WP_UnitTestCase {
 				);
 			}
 
-			public function find_due_reviews( string $cutoff, int $limit = 50 ): array {
+			public function find_due_reviews( string $cutoff, int $limit = 50, array $post_types = array() ): array {
 				$this->cutoff = $cutoff;
 				return array(
 					'items'        => array(

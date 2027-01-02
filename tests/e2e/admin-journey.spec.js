@@ -142,7 +142,7 @@ test.describe( 'Citeoryx 管理后台关键旅程', () => {
 			.getByRole( 'row' )
 			.filter( { hasText: 'CX_E2E_VISIBLE_ISSUE' } );
 		await expect( issueRow ).toContainText( 'E2E visible issue' );
-		await expect( issueRow ).toContainText( 'high' );
+		await expect( issueRow ).toContainText( '高' );
 		await expect( issueRow ).toContainText( '88.5' );
 
 		const updateResponsePromise = page.waitForResponse(
@@ -225,7 +225,7 @@ test.describe( 'Citeoryx 管理后台关键旅程', () => {
 			analyzePayload.data.recommendations.map( ( item ) => item.title )
 		).toEqual(
 			expect.arrayContaining( [
-				'扩展内容深度',
+				'增强内容深度',
 				'增加章节标题',
 				'添加内链',
 			] )
