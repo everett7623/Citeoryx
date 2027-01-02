@@ -1,5 +1,27 @@
 # Changelog
 
+## 2.4.3 - 2027-01-02
+
+### Security
+- 加固出站 HTTP 与 SSRF 防护：修复 `HttpClient` 的 `redirection` 参数拼写错误，新增覆盖 IPv4/IPv6、IPv4-mapped IPv6、本地/元数据地址及 DNS A/AAAA 解析的公网地址校验；AI、GSC、Bing 请求均禁用自动重定向并设置响应体上限。
+- AI 错误处理脱敏 API Key / `Bearer` / `sk-*` 凭据；`OpenAiResponsesProvider` 使用独立密钥键名 `openai_responses_api_key` 并避免重复拼接 `/v1/responses`。
+- 移除 Google OAuth 回调中的全局 `state` 回退，改为严格按用户隔离的 OAuth `state` 与结果 Transient；回调越权返回 HTTP 403 并保留原始 OAuth `code`。
+- 收紧 REST 权限与参数边界：阻止 Author 修改孤立问题或指派他人、校验 `ignored_until` 时间格式、在 `GET /reports/summary?export=1` 强制校验 `citeoryx_export_data`、限制 `data_retention_days` 为 `1..3650` 并钳制分页上限。
+- 前端新增统一 `csvExport` 公式注入防护与 `safeHttpUrl` / `safeGoogleAuthUrl` 协议过滤，覆盖内容资产、问题、规划、优化器、集成 OAuth 与修订比较链接。
+
+### Fixed
+- 修复 Rank Math（数组 robots 与现代 schema meta）、AIOSEO（v4 `aioseo_posts` 表读取与 v3 回退）、Yoast（三态 `noindex` 与 schema meta）和 SEOPress（显式 `yes` 与忽略 `none`）只读适配器。
+- 升级 `CITEORYX_DB_VERSION` 至 `2026072205` 并修正 `SchemaManager` 的 `dbDelta` 建表语句与 `(content_id, issue_code)` 复合索引。
+- 修复 `BlockParser` 多行链接与短代码字数统计、`ContentScanner` 相对 URL 解析与增量保留外链状态码、`LinkChecker` 仅在 400/403/405/501 回退 GET 及批内去重。
+- 修复 `MetricsRepository` 为原子 `ON DUPLICATE KEY UPDATE`、UTC 窗口与 SQL `GROUP BY` 聚合；`GoogleSearchConsole` 新增精确页级汇总 `get_page_totals()`，`BingWebmasterTools` 补齐日期窗口过滤。
+- 修复 `HealthScorer` 接入 28 天搜索表现权重（20%）及零值日期/忽略状态处理；`RevisionDraftService` 改为对持久化修订字段计算哈希防止 KSES 误判。
+- 修复 `Scheduler` 与 `AiAnalysisQueue` 并发批次锁、取消中断检查及僵死任务超时回收；修复 `Privacy` 导出结构与擦除范围，并补齐 Multisite 激活、缓存隔离与卸载清理。
+- 修复前端 `PlanningCalendar` 操作锁遗漏 `return`、`Dashboard` / `Issues` / `Reports` / `Integrations` / `AiAnalysisPanel` 竞态与轮询熔断、`reportPdf` 异步编码挂起及 782px 响应式样式。
+
+### Changed
+- 升级后台入口至 React 18 `createRoot`（保留兼容回退），注册 `wp_set_script_translations()`，统一中文化状态/严重度/分类标签并移除 AI 表单硬编码示例域名。
+- 补齐 `SeoPluginAdaptersTest` 及多项 PHPUnit / Jest 回归测试；修正 `bin/build-release.ps1` 打包 `languages/` 文件与同步全部项目技术文档。
+
 ## 2.4.2 - 2026-12-27
 
 ### Fixed

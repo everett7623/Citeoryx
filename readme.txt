@@ -4,7 +4,7 @@ Tags: content-health, ai-discoverability, seo, content-inventory, gsc
 Requires at least: 6.6
 Tested up to: 7.0
 Requires PHP: 8.0
-Stable tag: 2.4.2
+Stable tag: 2.4.3
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -59,6 +59,13 @@ Citeoryx 所有外部集成默认关闭，仅在管理员主动配置并授权�
 * **自定义 OpenAI / Anthropic 兼容 HTTPS 端点**：仅在管理员显式填写自定义 HTTPS API 地址并启用后向该地址发送测试或分析请求，相关隐私与合规由管理员所选服务商承担。
 
 == Changelog ==
+
+= 2.4.3 =
+* 全面加固出站 HTTP 与 SSRF 防护（修正重定向参数、校验 IPv4/IPv6 与 DNS 解析公网地址、禁用外部集成自动跳转并限制响应大小），脱敏 AI 错误日志中的凭据。
+* 为 OpenAI Responses 模式启用独立加密密钥 `openai_responses_api_key` 并防止重复拼接 `/v1/responses`；收紧 Google OAuth 用户态 state 校验、Author 越权操作与报告导出权限校验。
+* 修复 Rank Math、Yoast SEO、AIOSEO v4（`aioseo_posts` 表）与 SEOPress 只读适配器的数据读取逻辑，保持不输出任何前台 SEO 标签。
+* 优化内容扫描、外链检查、健康分搜索权重（20%）、指标原子批量写入与 SQL 维度聚合、内链建议缓存预热及后台扫描/AI 队列并发锁与 Multisite 生命周期清理。
+* 加固后台前端：统一 CSV 防公式注入导出、URL 协议安全过滤、React 18 `createRoot`、组件竞态/挂载保护、日历操作锁、PDF 导出稳定性、移动端响应式样式与中文状态标签。
 
 = 2.4.2 =
 * 修复中文/CJK 及中英混合文章字数统计为 0 导致薄内容误报与评分失真的问题，并支持 Gutenberg 与 HTML 混合标题解析。

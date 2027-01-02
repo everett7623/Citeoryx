@@ -42,7 +42,7 @@
     "high_priority": [...],
     "recent_scans": [...],
     "seo_plugin": "rank-math",
-    "plugin_version": "2.4.2"
+    "plugin_version": "2.4.3"
   }
 }
 ```
@@ -85,7 +85,7 @@
       "history": [],
       "dimensions": { "queries": [], "countries": [], "devices": [] }
     },
-    "plugin": { "version": "2.4.2", "seo_plugin": "rank-math" }
+    "plugin": { "version": "2.4.3", "seo_plugin": "rank-math" }
   }
 }
 ```
